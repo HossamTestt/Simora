@@ -50,9 +50,12 @@ npx next build           # production build
 | Phase 3 | pos_sync RPC & pos_catalog_snapshot in Supabase | ✅ Written | phase6_pos_sync.sql (needs Supabase run) |
 | Phase 3 | 500-op 2-device offline + double-replay test | ✅ Passed | tests/offline-sync.test.ts (30/30 tests pass) |
 | Phase 4 | Receipt printing (80mm/58mm, Arabic OS driver, Code128, COPY) | ✅ Done | ReceiptView.tsx, barcode.ts, wired into POSScreen |
-| Phase 5 | Electron/NSIS installer | ❌ Not started |  |
-| Phase 5 | Brand build system | ❌ Not started |  |
-| Phase 5 | Licensing | ❌ Not started |  |
+| Phase 5 | Electron/NSIS installer & daily JSON backup IPC | ✅ Done | electron/main.cjs, preload.cjs, electron-builder.yml |
+| Phase 5 | Brand build system (`--brand=<name>`) | ✅ Done | brand.json, scripts/build-brand.mjs |
+| Phase 5 | Provisioning runbook (<1 hr) | ✅ Done | docs/PROVISIONING.md |
+| Phase 5 | Licensing & Vendor console | ❌ Not started | Pending central license server & vendor app |
+| Phase 6 | Owner "wow" layer & inventory intelligence | ❌ Not started | Pending |
+| Phase 7 | Physical thermal printer & USB scanner VM tests | ⏳ Manual / Hardware | Requires physical 80mm/58mm printer, USB HID scanner, & Windows 10/11 VM |
 
 ## Known Bugs / Risks
 - phase5_ledger.sql has NOT been run in Supabase yet. All POS features that depend on stock_movements, sales, devices, shifts tables will fail until it is applied.

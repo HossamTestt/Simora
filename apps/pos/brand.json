@@ -1,0 +1,13 @@
+{
+  "slug": "simora",
+  "name": "SIMORA",
+  "windowTitle": "SIMORA POS",
+  "primaryColor": "#c9a96e",
+  "backgroundColor": "#1a1a1a",
+  "supportPhone": "01000000000",
+  "currency": "EGP",
+  "paperWidth": 80,
+  "receiptHeader": "أهلاً بكم",
+  "receiptFooter": "شكراً لتسوقكم معنا",
+  "returnPolicy": "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة"
+}
