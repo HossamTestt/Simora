@@ -1,0 +1,323 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import type { StaffRole } from "@/lib/auth/staff";
+import { logoutAction } from "../actions";
+
+interface AdminNavProps {
+  brand: string;
+  userEmail?: string;
+  role: StaffRole;
+  fullName: string | null;
+}
+
+export default function AdminNav({ brand, userEmail, role, fullName }: AdminNavProps) {
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const isPrivileged = role === "owner" || role === "admin";
+
+  const navLinks = [
+    {
+      title: "Core",
+      items: [
+        {
+          href: "/admin",
+          label: "Dashboard",
+          labelAr: "لوحة التحكم",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <rect x="3" y="3" width="7" height="7" />
+              <rect x="14" y="3" width="7" height="7" />
+              <rect x="14" y="14" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/orders",
+          label: "Orders",
+          labelAr: "الطلبات",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <path d="M16 10a4 4 0 0 1-8 0" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/products",
+          label: "Products",
+          labelAr: "المنتجات",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+              <line x1="7" y1="7" x2="7.01" y2="7" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/categories",
+          label: "Categories",
+          labelAr: "الأقسام",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/inventory",
+          label: "Inventory",
+          labelAr: "المخزون",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+              <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/reviews",
+          label: "Reviews",
+          labelAr: "التقييمات",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+          ),
+        },
+        {
+          href: "/admin/customers",
+          label: "Customers",
+          labelAr: "العملاء",
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          ),
+        },
+      ],
+    },
+    ...(isPrivileged
+      ? [
+          {
+            title: "Management (Admin)",
+            items: [
+              {
+                href: "/admin/promotions",
+                label: "Promotions & Campaigns",
+                labelAr: "العروض والخصومات",
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <polyline points="20 12 20 22 4 22 4 12" />
+                    <rect x="2" y="7" width="20" height="5" />
+                    <line x1="12" y1="22" x2="12" y2="7" />
+                    <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                    <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+                  </svg>
+                ),
+              },
+              {
+                href: "/admin/reports",
+                label: "Analytics & Reports",
+                labelAr: "التقارير والأرباح",
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <line x1="18" y1="20" x2="18" y2="10" />
+                    <line x1="12" y1="20" x2="12" y2="4" />
+                    <line x1="6" y1="20" x2="6" y2="14" />
+                  </svg>
+                ),
+              },
+              {
+                href: "/admin/expenses",
+                label: "Expenses",
+                labelAr: "المصروفات",
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                ),
+              },
+              {
+                href: "/admin/shipping",
+                label: "Shipping Zones",
+                labelAr: "مناطق الشحن",
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <rect x="1" y="3" width="15" height="13" />
+                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                    <circle cx="5.5" cy="18.5" r="2.5" />
+                    <circle cx="18.5" cy="18.5" r="2.5" />
+                  </svg>
+                ),
+              },
+              {
+                href: "/admin/settings",
+                label: "Settings",
+                labelAr: "الإعدادات",
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                ),
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <>
+      {/* Mobile Top Bar */}
+      <div className="lg:hidden h-16 border-b border-line bg-white px-4 flex items-center justify-between sticky top-0 z-30">
+        <button
+          onClick={() => setMobileOpen(!mobileOpen)}
+          className="p-2 border border-line"
+          aria-label="Toggle navigation menu"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+        <span className="font-display tracking-[0.2em] font-semibold text-base">{brand} ADMIN</span>
+        <Link href="/" target="_blank" className="text-xs text-muted hover:text-black">
+          Store ↗
+        </Link>
+      </div>
+
+      {/* Backdrop for Mobile */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 z-40 lg:hidden"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`fixed top-0 bottom-0 start-0 w-64 bg-white border-e border-line z-50 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
+        {/* Brand Header */}
+        <div className="h-16 md:h-20 border-b border-line px-6 flex items-center justify-between">
+          <div>
+            <Link href="/admin" className="font-display text-xl tracking-[0.25em] font-medium block">
+              {brand}
+            </Link>
+            <span className="text-[10px] tracking-[0.2em] uppercase text-gold font-semibold">
+              Management Portal
+            </span>
+          </div>
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="lg:hidden p-1 text-muted hover:text-black"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* User Card */}
+        <div className="p-4 border-b border-line bg-sand/20">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-semibold truncate text-black">
+              {fullName || userEmail?.split("@")[0] || "Staff"}
+            </span>
+            <span
+              className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 font-bold ${
+                role === "owner"
+                  ? "bg-amber-100 text-amber-800 border border-amber-300"
+                  : role === "admin"
+                  ? "bg-blue-100 text-blue-800 border border-blue-300"
+                  : "bg-stone-100 text-stone-700 border border-stone-300"
+              }`}
+            >
+              {role}
+            </span>
+          </div>
+          <div className="text-[11px] text-muted truncate">{userEmail}</div>
+        </div>
+
+        {/* Navigation Sections */}
+        <nav className="flex-1 overflow-y-auto p-3 space-y-6">
+          {navLinks.map((section) => (
+            <div key={section.title}>
+              <div className="px-3 text-[10px] uppercase tracking-[0.2em] text-muted font-bold mb-2">
+                {section.title}
+              </div>
+              <ul className="space-y-1">
+                {section.items.map((item) => {
+                  const isActive =
+                    item.href === "/admin"
+                      ? pathname === "/admin"
+                      : pathname.startsWith(item.href);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2 text-xs transition-colors rounded-none ${
+                          isActive
+                            ? "bg-black text-white font-medium shadow-sm"
+                            : "text-stone-700 hover:bg-sand/40 hover:text-black"
+                        }`}
+                      >
+                        <span className={isActive ? "text-gold" : "text-stone-500"}>{item.icon}</span>
+                        <span>{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* Footer Actions */}
+        <div className="p-4 border-t border-line bg-white space-y-2">
+          <Link
+            href="/"
+            target="_blank"
+            className="flex items-center justify-between w-full px-3 py-2 text-xs border border-line text-stone-700 hover:bg-sand/20 transition-colors"
+          >
+            <span>Customer Storefront</span>
+            <span>↗</span>
+          </Link>
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="w-full h-9 flex items-center justify-center gap-2 text-xs tracking-wider uppercase text-rose-700 border border-rose-200 hover:bg-rose-50 transition-colors font-medium"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span>Sign Out</span>
+            </button>
+          </form>
+        </div>
+      </aside>
+    </>
+  );
+}
+

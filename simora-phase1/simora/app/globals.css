@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ivory: #faf8f4;
+  --color-ink: #111111;
+  --color-sand: #e9e1d3;
+  --color-stone: #8a8478;
+  --color-gold: #b8975a;
+  --color-line: #e5dfd3;
+  --font-display: "Cormorant Garamond", "Cairo", Georgia, serif;
+  --font-sans: "Inter", "Cairo", system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  scroll-behavior: smooth;
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+html[lang="ar"] body,
+html[lang="ar"] .font-display {
+  font-family: "Cairo", system-ui, sans-serif;
+}
+html[lang="ar"] .font-display {
+  font-weight: 600;
+}
+html[lang="en"] .tracked {
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: all 0.25s ease;
+  cursor: pointer;
+  border: 1px solid var(--color-ink);
+}
+.btn-dark {
+  background: var(--color-ink);
+  color: var(--color-ivory);
+}
+.btn-dark:hover:not(:disabled) {
+  background: var(--color-gold);
+  border-color: var(--color-gold);
+}
+.btn-light {
+  background: transparent;
+  color: var(--color-ink);
+}
+.btn-light:hover:not(:disabled) {
+  background: var(--color-ink);
+  color: var(--color-ivory);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.input {
+  width: 100%;
+  background: #fff;
+  border: 1px solid var(--color-line);
+  padding: 0.75rem 0.9rem;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.input:focus {
+  border-color: var(--color-ink);
+}
+.label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--color-stone);
+  margin-bottom: 0.35rem;
+}
+.container-x {
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+@media (min-width: 1024px) {
+  .container-x {
+    padding-inline: 2.5rem;
+  }
+}
+.fade-up {
+  animation: fadeUp 0.7s ease both;
+}
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
