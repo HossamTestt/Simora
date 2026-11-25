@@ -8,6 +8,7 @@ export interface Product {
   name_en: string;
   price: number;
   sale_price: number | null;
+  is_active?: boolean;
 }
 
 export interface Variant {
@@ -19,6 +20,7 @@ export interface Variant {
   color: string | null;
   stock: number;
   name_snapshot: string;
+  unit_cost?: number;
 }
 
 export interface CartItem {
@@ -43,6 +45,7 @@ export type PaymentMethod =
   | 'store_credit';
 
 export interface SalePayment {
+  id?: string;
   method: PaymentMethod;
   amount: number;
   reference?: string;
@@ -50,16 +53,33 @@ export interface SalePayment {
 
 export type SaleStatus = 'pending' | 'completed' | 'voided' | 'refunded';
 
+export interface SaleItemSnapshot {
+  id: string;
+  variant_id: string;
+  movement_id: string;
+  name_snapshot: string;
+  sku: string;
+  barcode: string | null;
+  qty: number;
+  unit_price: number;
+  unit_cost: number;
+  discount: number;
+}
+
 export interface Sale {
   id: string;
   receipt_no: string;
   device_id: string;
   shift_id: string;
   cashier_id: string;
+  customer_id?: string | null;
+  subtotal: number;
+  discount_total: number;
   items: CartItem[];
   payments: SalePayment[];
   total: number;
   status: SaleStatus;
+  notes?: string;
   created_at_client: string; // ISO 8601
 }
 
@@ -68,8 +88,11 @@ export interface Shift {
   device_id: string;
   cashier_id: string;
   opening_cash: number;
+  counted_cash?: number;
+  expected_cash?: number;
   status: 'open' | 'closed';
   opened_at: string; // ISO 8601
+  closed_at?: string;
 }
 
 export interface CashierSession {
@@ -78,14 +101,39 @@ export interface CashierSession {
   role: string;
   pin_hash: string;
   device_id: string;
+  device_prefix: string;
   shift_id: string | null;
 }
 
+export type SyncOperationType =
+  | 'shift_open'
+  | 'shift_close'
+  | 'sale'
+  | 'return'
+  | 'cash_movement';
+
 export interface SyncQueueItem {
   id: string;
-  operation: 'insert' | 'update' | 'delete';
+  type: SyncOperationType;
   payload: Record<string, unknown>;
   created_at: string; // ISO 8601
   attempts: number;
+  next_retry_at?: string;
   last_error?: string;
+}
+
+export interface SyncItemResult {
+  id: string;
+  status: 'inserted' | 'duplicate' | 'error';
+  anomalies?: Array<Record<string, unknown>>;
+  error?: string;
+}
+
+export interface BrandSettings {
+  brand_name: string;
+  currency: string;
+  receipt_header: string;
+  receipt_footer: string;
+  return_policy: string;
+  paper_width: 58 | 80;
 }

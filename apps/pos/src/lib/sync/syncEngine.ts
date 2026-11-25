@@ -1,0 +1,132 @@
+import { supabase } from '../supabase';
+import db from '../db/schema';
+import type { SyncItemResult } from '../../types/pos';
+import { syncCatalog } from './catalogSync';
+
+const MAX_BATCH_SIZE = 50;
+
+export interface SyncRunSummary {
+  synced: number;
+  duplicates: number;
+  failed: number;
+  pendingRemaining: number;
+  schemaIncompatible?: boolean;
+  error?: string;
+}
+
+export async function getPendingCount(): Promise<number> {
+  return db.outbox.count();
+}
+
+export async function flushOutbox(): Promise<SyncRunSummary> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const pendingRemaining = await getPendingCount();
+    return { synced: 0, duplicates: 0, failed: 0, pendingRemaining, error: 'offline' };
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  const allPending = await db.outbox.orderBy('created_at').toArray();
+  const dueItems = allPending
+    .filter((item) => !item.next_retry_at || item.next_retry_at <= nowIso)
+    .slice(0, MAX_BATCH_SIZE);
+
+  let synced = 0;
+  let duplicates = 0;
+  let failed = 0;
+
+  if (dueItems.length > 0) {
+    const batch = dueItems.map((item) => ({
+      id: item.id,
+      type: item.type,
+      payload: item.payload,
+    }));
+
+    const { data, error } = await supabase.rpc('pos_sync', {
+      p_batch: batch,
+    });
+
+    if (error) {
+      // Network or RPC-level failure: apply backoff to all items in batch
+      for (const item of dueItems) {
+        const attempts = item.attempts + 1;
+        const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
+        await db.outbox.update(item.id, {
+          attempts,
+          next_retry_at: new Date(Date.now() + delayMs).toISOString(),
+          last_error: error.message,
+        });
+      }
+      const pendingRemaining = await getPendingCount();
+      return { synced: 0, duplicates: 0, failed: dueItems.length, pendingRemaining, error: error.message };
+    }
+
+    const results = (Array.isArray(data) ? data : []) as SyncItemResult[];
+    const resultMap = new Map(results.map((r) => [r.id, r]));
+
+    await db.transaction(
+      'rw',
+      [db.outbox, db.sales, db.shifts, db.stock_movements],
+      async () => {
+        for (const item of dueItems) {
+          const res = resultMap.get(item.id);
+          if (!res) continue;
+
+          if (res.status === 'inserted' || res.status === 'duplicate') {
+            if (res.status === 'inserted') synced++;
+            else duplicates++;
+
+            // Mark local entities synced
+            const entityId = String(item.payload.id ?? '');
+            if (item.type === 'sale' && entityId) {
+              await db.sales.update(entityId, { synced_at: nowIso });
+              const receiptNo = String(item.payload.receipt_no ?? '');
+              if (receiptNo) {
+                await db.stock_movements
+                  .where('ref_id')
+                  .equals(receiptNo)
+                  .modify({ synced_at: nowIso });
+              }
+            } else if ((item.type === 'shift_open' || item.type === 'shift_close') && entityId) {
+              await db.shifts.update(entityId, { synced_at: nowIso });
+            } else if (item.type === 'return') {
+              const returnNo = String(item.payload.return_no ?? '');
+              if (returnNo) {
+                await db.stock_movements
+                  .where('ref_id')
+                  .equals(returnNo)
+                  .modify({ synced_at: nowIso });
+              }
+            }
+
+            await db.outbox.delete(item.id);
+          } else {
+            failed++;
+            const attempts = item.attempts + 1;
+            const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
+            await db.outbox.update(item.id, {
+              attempts,
+              next_retry_at: new Date(Date.now() + delayMs).toISOString(),
+              last_error: res.error ?? 'Unknown server error',
+            });
+          }
+        }
+      }
+    );
+  }
+
+  // Also refresh catalog delta if online
+  let schemaIncompatible = false;
+  try {
+    const catRes = await syncCatalog();
+    if (catRes.schemaIncompatible) {
+      schemaIncompatible = true;
+    }
+  } catch {
+    // Non-fatal during outbox flush
+  }
+
+  const pendingRemaining = await getPendingCount();
+  return { synced, duplicates, failed, pendingRemaining, schemaIncompatible };
+}

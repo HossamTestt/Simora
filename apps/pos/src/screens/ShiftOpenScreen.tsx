@@ -1,10 +1,7 @@
 import React, { useState } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
 import type { Shift } from '../types/pos';
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
+import { recordShiftOpenOffline } from '../lib/sync/outbox';
 
 export default function ShiftOpenScreen() {
   const { cashier, setShift, clearSession } = useSessionStore();
@@ -15,20 +12,23 @@ export default function ShiftOpenScreen() {
   async function handleOpen(e: React.FormEvent) {
     e.preventDefault();
     const cash = parseFloat(openingCash) || 0;
-    if (cash < 0) { setError('لا يمكن أن يكون النقد أقل من صفر'); return; }
+    if (cash < 0) {
+      setError('لا يمكن أن يكون النقد أقل من صفر');
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
       const shift: Shift = {
-        id: generateId(),
-        device_id: cashier?.device_id ?? 'unknown',
+        id: crypto.randomUUID(),
+        device_id: cashier?.device_id ?? 'POS-01',
         cashier_id: cashier?.user_id ?? 'unknown',
         opening_cash: cash,
         status: 'open',
         opened_at: new Date().toISOString(),
       };
-      // TODO Phase 3: persist to Dexie, add to outbox for sync
+      await recordShiftOpenOffline(shift);
       setShift(shift);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'فشل فتح الوردية');

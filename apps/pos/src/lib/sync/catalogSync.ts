@@ -1,0 +1,86 @@
+import { supabase } from '../supabase';
+import db, { type StoredProduct, type StoredVariant } from '../db/schema';
+import type { BrandSettings } from '../../types/pos';
+
+export const EXPECTED_SCHEMA_MAJOR = '1.';
+
+export interface CatalogSyncResult {
+  productsSynced: number;
+  variantsSynced: number;
+  schemaIncompatible?: boolean;
+  serverSchemaVersion?: string;
+}
+
+export async function syncCatalog(): Promise<CatalogSyncResult> {
+  const lastSyncMeta = await db.metadata.get('last_catalog_sync');
+  const since = typeof lastSyncMeta?.value === 'string' ? lastSyncMeta.value : null;
+
+  const { data, error } = await supabase.rpc('pos_catalog_snapshot', {
+    p_since: since,
+  });
+
+  if (error) {
+    throw new Error(`Catalog sync failed: ${error.message}`);
+  }
+
+  const schemaVersion = String(data?.schema_version ?? '1.0.0');
+  if (!schemaVersion.startsWith(EXPECTED_SCHEMA_MAJOR)) {
+    return {
+      productsSynced: 0,
+      variantsSynced: 0,
+      schemaIncompatible: true,
+      serverSchemaVersion: schemaVersion,
+    };
+  }
+
+  const products: StoredProduct[] = Array.isArray(data?.products) ? data.products : [];
+  const variants: StoredVariant[] = Array.isArray(data?.variants) ? data.variants : [];
+  const settingsObj = (data?.settings ?? {}) as Record<string, unknown>;
+  const serverTime = String(data?.server_time ?? new Date().toISOString());
+
+  // Compute pending local stock deltas (unsynced movements) so catalog refresh never overwrites pending sales
+  const unsyncedMovements = await db.stock_movements
+    .filter((m) => m.synced_at === null)
+    .toArray();
+  const pendingDeltaByVariant = new Map<string, number>();
+  for (const m of unsyncedMovements) {
+    pendingDeltaByVariant.set(
+      m.variant_id,
+      (pendingDeltaByVariant.get(m.variant_id) ?? 0) + m.qty_delta
+    );
+  }
+
+  const adjustedVariants = variants.map((v) => ({
+    ...v,
+    stock: v.stock + (pendingDeltaByVariant.get(v.id) ?? 0),
+  }));
+
+  await db.transaction(
+    'rw',
+    [db.catalog_products, db.catalog_variants, db.metadata],
+    async () => {
+      if (products.length > 0) {
+        await db.catalog_products.bulkPut(products);
+      }
+      if (adjustedVariants.length > 0) {
+        await db.catalog_variants.bulkPut(adjustedVariants);
+      }
+
+      const brandSettings: BrandSettings = {
+        brand_name: String(settingsObj.brand_name ?? 'SIMORA'),
+        currency: String(settingsObj.currency ?? 'EGP'),
+        receipt_header: String(settingsObj.receipt_header ?? ''),
+        receipt_footer: String(settingsObj.receipt_footer ?? 'شكراً لتسوقكم معنا'),
+        return_policy: String(settingsObj.return_policy ?? 'الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة'),
+        paper_width: Number(settingsObj.paper_width) === 58 ? 58 : 80,
+      };
+      await db.metadata.put({ key: 'brand_settings', value: brandSettings });
+      await db.metadata.put({ key: 'last_catalog_sync', value: serverTime });
+    }
+  );
+
+  return {
+    productsSynced: products.length,
+    variantsSynced: adjustedVariants.length,
+  };
+}

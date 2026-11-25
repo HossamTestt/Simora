@@ -2,20 +2,14 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { POSLayout } from '../components/layout/POSLayout';
 import { useCartStore } from '../stores/cartStore';
 import { useSessionStore } from '../stores/sessionStore';
-import type { Variant, SalePayment } from '../types/pos';
+import type { Variant, SalePayment, PaymentMethod } from '../types/pos';
+import db from '../lib/db/schema';
+import { recordSaleOffline } from '../lib/sync/outbox';
+import { flushOutbox } from '../lib/sync/syncEngine';
 import ShiftCloseScreen from './ShiftCloseScreen';
 
-// ─── Mock catalog (replaced by Dexie in Phase 3) ─────────────────────────────
-const MOCK_VARIANTS: Variant[] = [
-  { id: 'v001', product_id: 'p001', sku: 'TS-BLK-M', barcode: '6281234500001', size: 'M', color: 'Black', stock: 12, name_snapshot: 'تيشرت أسود' },
-  { id: 'v002', product_id: 'p001', sku: 'TS-BLK-L', barcode: '6281234500002', size: 'L', color: 'Black', stock: 7,  name_snapshot: 'تيشرت أسود' },
-  { id: 'v003', product_id: 'p002', sku: 'JN-BLU-32', barcode: '6281234500003', size: '32', color: 'Blue', stock: 3, name_snapshot: 'جينز أزرق' },
-  { id: 'v004', product_id: 'p003', sku: 'HD-GRY-XL', barcode: '6281234500004', size: 'XL', color: 'Grey', stock: 0, name_snapshot: 'هودي رمادي' },
-];
-const MOCK_PRICES: Record<string, number> = { p001: 299, p002: 599, p003: 449 };
-
 // ─── Barcode scanner buffer (HID USB) ────────────────────────────────────────
-const SCAN_TIMEOUT_MS = 80; // inter-key delay threshold
+const SCAN_TIMEOUT_MS = 80;
 
 function useBarcodeScanner(onScan: (barcode: string) => void) {
   const buffer = useRef('');
@@ -23,7 +17,6 @@ function useBarcodeScanner(onScan: (barcode: string) => void) {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      // Only capture printable single chars + Enter; ignore if modifier held
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
       if (e.key === 'Enter') {
@@ -39,7 +32,6 @@ function useBarcodeScanner(onScan: (barcode: string) => void) {
         buffer.current += e.key;
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
-          // Flush if no Enter came but buffer is long enough (some scanners skip Enter)
           if (buffer.current.length >= 6) {
             onScan(buffer.current);
           }
@@ -52,7 +44,7 @@ function useBarcodeScanner(onScan: (barcode: string) => void) {
   }, [onScan]);
 }
 
-// ─── Payment Modal ────────────────────────────────────────────────────────────
+// ─── Split Payment Modal ──────────────────────────────────────────────────────
 function PaymentModal({
   total,
   onConfirm,
@@ -62,9 +54,51 @@ function PaymentModal({
   onConfirm: (payments: SalePayment[]) => void;
   onClose: () => void;
 }) {
-  const [cashInput, setCashInput] = useState(String(Math.ceil(total)));
-  const cash = parseFloat(cashInput) || 0;
-  const change = Math.max(0, cash - total);
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [amountInput, setAmountInput] = useState(String(Math.ceil(total)));
+  const [reference, setReference] = useState('');
+  const [payments, setPayments] = useState<SalePayment[]>([]);
+
+  const paidSoFar = payments.reduce((s, p) => s + p.amount, 0);
+  const remaining = Math.max(0, total - paidSoFar);
+  const currentAmt = parseFloat(amountInput) || 0;
+  const totalWithCurrent = paidSoFar + currentAmt;
+  const change = Math.max(0, totalWithCurrent - total);
+
+  function addPartialPayment() {
+    if (currentAmt <= 0) return;
+    const nextPayments = [
+      ...payments,
+      { method, amount: currentAmt, reference: reference.trim() || undefined },
+    ];
+    setPayments(nextPayments);
+    const nextRem = Math.max(0, total - nextPayments.reduce((s, p) => s + p.amount, 0));
+    setAmountInput(String(Math.ceil(nextRem)));
+    setReference('');
+  }
+
+  function handleComplete() {
+    const finalPayments =
+      payments.length > 0 && remaining === 0
+        ? payments
+        : currentAmt > 0
+        ? [
+            ...payments,
+            { method, amount: currentAmt, reference: reference.trim() || undefined },
+          ]
+        : payments;
+
+    const finalSum = finalPayments.reduce((s, p) => s + p.amount, 0);
+    if (finalSum < total) return;
+    onConfirm(finalPayments);
+  }
+
+  const METHODS: Array<{ value: PaymentMethod; label: string }> = [
+    { value: 'cash', label: 'نقدي Cash' },
+    { value: 'card', label: 'بطاقة Card' },
+    { value: 'instapay', label: 'InstaPay' },
+    { value: 'vodafone_cash', label: 'فودافون كاش' },
+  ];
 
   return (
     <div
@@ -75,59 +109,128 @@ function PaymentModal({
     >
       <div
         style={{
-          background: '#242424', border: '1px solid #3a3a3a', padding: '32px',
-          width: '360px', borderRadius: '4px', direction: 'rtl',
+          background: '#242424', border: '1px solid #3a3a3a', padding: '28px',
+          width: '400px', borderRadius: '4px', direction: 'rtl',
         }}
       >
-        <div style={{ color: '#c9a96e', fontSize: '1.1rem', fontWeight: 700, marginBottom: '20px' }}>
+        <div style={{ color: '#c9a96e', fontSize: '1.1rem', fontWeight: 700, marginBottom: '16px' }}>
           تحصيل الدفع
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
           <span style={{ color: '#aaa' }}>الإجمالي المطلوب</span>
           <span style={{ fontWeight: 700, fontSize: '1.25rem' }}>{total.toFixed(2)} EGP</span>
         </div>
-        <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginBottom: '6px' }}>
-          المبلغ المستلم نقداً
+
+        {payments.length > 0 && (
+          <div style={{ marginBottom: '12px', padding: '8px', background: '#1a1a1a', borderRadius: '2px', fontSize: '0.75rem' }}>
+            {payments.map((p, idx) => (
+              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', color: '#4ade80' }}>
+                <span>{p.method}</span>
+                <span>{p.amount.toFixed(2)} EGP</span>
+              </div>
+            ))}
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#facc15', marginTop: '4px', borderTop: '1px solid #333', paddingTop: '4px' }}>
+              <span>المتبقي</span>
+              <span>{remaining.toFixed(2)} EGP</span>
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px', marginBottom: '12px' }}>
+          {METHODS.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              onClick={() => setMethod(m.value)}
+              style={{
+                padding: '8px',
+                background: method === m.value ? '#c9a96e' : '#2e2e2e',
+                color: method === m.value ? '#1a1a1a' : '#f5f5f5',
+                border: '1px solid #3a3a3a',
+                fontWeight: 600,
+                fontSize: '0.75rem',
+                cursor: 'pointer',
+                borderRadius: '2px',
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginBottom: '4px' }}>
+          المبلغ المستلم
         </label>
         <input
-          type="number" value={cashInput} onChange={(e) => setCashInput(e.target.value)}
+          type="number" value={amountInput} onChange={(e) => setAmountInput(e.target.value)}
           autoFocus
           style={{
             width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
-            fontSize: '1.5rem', textAlign: 'center', padding: '10px', boxSizing: 'border-box',
+            fontSize: '1.4rem', textAlign: 'center', padding: '8px', boxSizing: 'border-box',
             borderRadius: '2px', outline: 'none',
           }}
         />
-        {cash >= total && (
+
+        {method !== 'cash' && (
+          <input
+            type="text"
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+            placeholder="رقم المرجع (اختياري)"
+            style={{
+              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              fontSize: '0.8rem', padding: '8px', marginTop: '8px', boxSizing: 'border-box',
+              borderRadius: '2px', outline: 'none',
+            }}
+          />
+        )}
+
+        {totalWithCurrent >= total && (
           <div
             style={{
-              marginTop: '12px', padding: '10px', background: '#1a2e1a',
+              marginTop: '10px', padding: '8px', background: '#1a2e1a',
               border: '1px solid #2a5a2a', borderRadius: '2px', textAlign: 'center',
             }}
           >
-            <span style={{ color: '#4ade80', fontSize: '1.25rem', fontWeight: 700 }}>
-              الباقي: {change.toFixed(2)} EGP
+            <span style={{ color: '#4ade80', fontSize: '1.1rem', fontWeight: 700 }}>
+              الباقي للعميل: {change.toFixed(2)} EGP
             </span>
           </div>
         )}
-        <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+
+        <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
           <button
+            type="button"
             onClick={onClose}
             style={{
-              flex: 1, padding: '12px', background: 'none', border: '1px solid #3a3a3a',
-              color: '#aaa', cursor: 'pointer', borderRadius: '2px', fontSize: '0.875rem',
+              flex: 1, padding: '10px', background: 'none', border: '1px solid #3a3a3a',
+              color: '#aaa', cursor: 'pointer', borderRadius: '2px', fontSize: '0.8rem',
             }}
           >
             إلغاء
           </button>
+          {currentAmt > 0 && totalWithCurrent < total && (
+            <button
+              type="button"
+              onClick={addPartialPayment}
+              style={{
+                flex: 1, padding: '10px', background: '#2e2e2e', border: '1px solid #c9a96e',
+                color: '#c9a96e', cursor: 'pointer', borderRadius: '2px', fontSize: '0.8rem', fontWeight: 600,
+              }}
+            >
+              + دفعة جزئية
+            </button>
+          )}
           <button
-            disabled={cash < total}
-            onClick={() => onConfirm([{ method: 'cash', amount: cash }])}
+            type="button"
+            disabled={totalWithCurrent < total}
+            onClick={handleComplete}
             style={{
-              flex: 2, padding: '12px', background: cash >= total ? '#c9a96e' : '#3a3a3a',
-              border: 'none', color: cash >= total ? '#1a1a1a' : '#666',
-              cursor: cash >= total ? 'pointer' : 'not-allowed', fontWeight: 700,
-              fontSize: '1rem', borderRadius: '2px',
+              flex: 2, padding: '10px', background: totalWithCurrent >= total ? '#c9a96e' : '#3a3a3a',
+              border: 'none', color: totalWithCurrent >= total ? '#1a1a1a' : '#666',
+              cursor: totalWithCurrent >= total ? 'pointer' : 'not-allowed', fontWeight: 700,
+              fontSize: '0.95rem', borderRadius: '2px',
             }}
           >
             ✓ تأكيد البيع
@@ -141,7 +244,9 @@ function PaymentModal({
 // ─── Main POS Screen ──────────────────────────────────────────────────────────
 export default function POSScreen() {
   const { items, addItem, removeItem, updateQty, clearCart, computedTotals } = useCartStore();
-  const { clearSession } = useSessionStore();
+  const { cashier, shift, clearSession } = useSessionStore();
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [showShiftClose, setShowShiftClose] = useState(false);
@@ -149,11 +254,52 @@ export default function POSScreen() {
   const [scanMsg, setScanMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
+  const loadCatalogFromDexie = useCallback(async () => {
+    const prods = await db.catalog_products.toArray();
+    const vars = await db.catalog_variants.toArray();
+
+    // Seed starter offline demo items only if catalog is completely empty
+    if (vars.length === 0 && prods.length === 0) {
+      const nowIso = new Date().toISOString();
+      const seedProds = [
+        { id: '00000000-0000-0000-0000-000000000101', name_ar: 'تيشرت أسود', name_en: 'Black T-Shirt', price: 299, sale_price: null, updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000102', name_ar: 'جينز أزرق', name_en: 'Blue Jeans', price: 599, sale_price: null, updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000103', name_ar: 'هودي رمادي', name_en: 'Grey Hoodie', price: 449, sale_price: null, updated_at: nowIso },
+      ];
+      const seedVars = [
+        { id: '00000000-0000-0000-0000-000000000201', product_id: '00000000-0000-0000-0000-000000000101', sku: 'TS-BLK-M', barcode: '6281234500001', size: 'M', color: 'Black', stock: 12, name_snapshot: 'تيشرت أسود', updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000202', product_id: '00000000-0000-0000-0000-000000000101', sku: 'TS-BLK-L', barcode: '6281234500002', size: 'L', color: 'Black', stock: 7, name_snapshot: 'تيشرت أسود', updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000203', product_id: '00000000-0000-0000-0000-000000000102', sku: 'JN-BLU-32', barcode: '6281234500003', size: '32', color: 'Blue', stock: 3, name_snapshot: 'جينز أزرق', updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000204', product_id: '00000000-0000-0000-0000-000000000103', sku: 'HD-GRY-XL', barcode: '6281234500004', size: 'XL', color: 'Grey', stock: 0, name_snapshot: 'هودي رمادي', updated_at: nowIso },
+      ];
+      await db.catalog_products.bulkPut(seedProds);
+      await db.catalog_variants.bulkPut(seedVars);
+      setVariants(seedVars);
+      setPriceMap({
+        '00000000-0000-0000-0000-000000000101': 299,
+        '00000000-0000-0000-0000-000000000102': 599,
+        '00000000-0000-0000-0000-000000000103': 449,
+      });
+      return;
+    }
+
+    const pMap: Record<string, number> = {};
+    for (const p of prods) {
+      pMap[p.id] = p.sale_price ?? p.price;
+    }
+    setPriceMap(pMap);
+    setVariants(vars);
+  }, []);
+
+  useEffect(() => {
+    loadCatalogFromDexie();
+  }, [loadCatalogFromDexie]);
+
   const handleBarcodeScan = useCallback(
     (barcode: string) => {
-      const variant = MOCK_VARIANTS.find((v) => v.barcode === barcode || v.sku === barcode);
+      const variant = variants.find((v) => v.barcode === barcode || v.sku === barcode);
       if (variant) {
-        const price = MOCK_PRICES[variant.product_id] ?? 0;
+        const price = priceMap[variant.product_id] ?? 0;
         addItem(variant, 1, price);
         setScanMsg({ text: `✓ ${variant.name_snapshot} — ${variant.sku}`, ok: true });
       } else {
@@ -161,12 +307,12 @@ export default function POSScreen() {
       }
       setTimeout(() => setScanMsg(null), 2500);
     },
-    [addItem]
+    [variants, priceMap, addItem]
   );
 
   useBarcodeScanner(handleBarcodeScan);
 
-  const filtered = MOCK_VARIANTS.filter(
+  const filtered = variants.filter(
     (v) =>
       !search ||
       v.sku.toLowerCase().includes(search.toLowerCase()) ||
@@ -176,13 +322,31 @@ export default function POSScreen() {
 
   const totals = computedTotals();
 
-  function handleConfirmSale(payments: SalePayment[]) {
-    // TODO Phase 2: generate receipt_no, write to Dexie, add to outbox
-    console.log('[POSScreen] Sale confirmed', { items, payments, totals });
-    setLastSaleMsg(`✓ تم البيع — ${totals.total.toFixed(2)} EGP`);
+  async function handleConfirmSale(payments: SalePayment[]) {
+    if (!cashier || !shift) return;
+
+    const { receiptNo } = await recordSaleOffline({
+      device_id: cashier.device_id,
+      device_prefix: cashier.device_prefix || 'P1',
+      shift_id: shift.id,
+      cashier_id: cashier.user_id,
+      items,
+      payments,
+      subtotal: totals.subtotal,
+      discount_total: totals.discount_total,
+      total: totals.total,
+    });
+
+    await loadCatalogFromDexie();
+    setLastSaleMsg(`✓ فاتورة ${receiptNo} — ${totals.total.toFixed(2)} EGP`);
     clearCart();
     setShowPayment(false);
-    setTimeout(() => setLastSaleMsg(null), 3000);
+    setTimeout(() => setLastSaleMsg(null), 3500);
+
+    // Opportunistic background sync if online
+    if (navigator.onLine) {
+      flushOutbox().catch(() => {});
+    }
   }
 
   // Left pane: product search + grid
@@ -216,21 +380,22 @@ export default function POSScreen() {
         }}
       >
         {filtered.map((v) => {
-          const price = MOCK_PRICES[v.product_id] ?? 0;
-          const outOfStock = v.stock <= 0;
+          const price = priceMap[v.product_id] ?? 0;
+          const lowOrNeg = v.stock <= 0;
           return (
             <button
               key={v.id}
-              onClick={() => { if (!outOfStock) addItem(v, 1, price); }}
-              disabled={outOfStock}
+              onClick={() => addItem(v, 1, price)}
               style={{
-                background: '#2e2e2e', border: '1px solid #3a3a3a', borderRadius: '2px',
-                padding: '10px 8px', cursor: outOfStock ? 'not-allowed' : 'pointer',
-                textAlign: 'right', direction: 'rtl', opacity: outOfStock ? 0.4 : 1,
+                background: '#2e2e2e',
+                border: lowOrNeg ? '1px solid #7f1d1d' : '1px solid #3a3a3a',
+                borderRadius: '2px',
+                padding: '10px 8px',
+                cursor: 'pointer',
+                textAlign: 'right',
+                direction: 'rtl',
                 transition: 'background 0.1s',
               }}
-              onMouseEnter={(e) => !outOfStock && ((e.currentTarget as HTMLButtonElement).style.background = '#3e3e3e')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.background = '#2e2e2e')}
             >
               <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#f5f5f5', marginBottom: '4px' }}>
                 {v.name_snapshot}
@@ -241,8 +406,8 @@ export default function POSScreen() {
               <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '0.95rem' }}>
                 {price.toFixed(0)} EGP
               </div>
-              <div style={{ fontSize: '0.65rem', color: outOfStock ? '#ef4444' : '#888', marginTop: '4px' }}>
-                {outOfStock ? 'نفد' : `${v.stock} متاح`}
+              <div style={{ fontSize: '0.65rem', color: lowOrNeg ? '#f87171' : '#888', marginTop: '4px' }}>
+                {lowOrNeg ? `رصيد سالب/صفر (${v.stock})` : `${v.stock} متاح`}
               </div>
             </button>
           );
@@ -378,7 +543,7 @@ export default function POSScreen() {
 
   return (
     <>
-      <POSLayout left={leftPane} right={rightPane} />
+      <POSLayout left={leftPane} right={rightPane} onSyncComplete={loadCatalogFromDexie} />
       {showPayment && (
         <PaymentModal
           total={totals.total}

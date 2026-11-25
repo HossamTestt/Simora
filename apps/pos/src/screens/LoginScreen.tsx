@@ -1,9 +1,10 @@
 import React, { useState, useCallback } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
 import type { CashierSession } from '../types/pos';
+import db from '../lib/db/schema';
 
 // Simple SHA-256 via SubtleCrypto — works offline in browsers
-async function hashPin(pin: string): Promise<string> {
+export async function hashPin(pin: string): Promise<string> {
   const salt = 'simora-pos-v1';
   const data = new TextEncoder().encode(salt + pin);
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -12,23 +13,41 @@ async function hashPin(pin: string): Promise<string> {
     .join('');
 }
 
-// Stub: in Phase 3 this will check IndexedDB for cached sessions then Supabase
 async function authenticateCashier(pin: string): Promise<CashierSession | null> {
   const pinHash = await hashPin(pin);
-  console.log('[LoginScreen] Attempting auth with pin hash:', pinHash.slice(0, 8) + '...');
 
-  // TODO (Phase 2 / 3): query Dexie cashier_sessions by pin_hash, then verify online
-  // For now: stub acceptance so the UI can be tested
+  // 1. Check local Dexie cache (works 100% offline after prior online login)
+  try {
+    const cached = await db.cashier_sessions
+      .where('pin_hash')
+      .equals(pinHash)
+      .first();
+    if (cached) {
+      return cached;
+    }
+  } catch {
+    // Fallback if DB not ready
+  }
+
+  // 2. Local fallback demo cashier when DB has no cached staff yet
   if (pin === '0000') {
-    return {
-      user_id: 'stub-user-001',
+    const demoSession: CashierSession = {
+      user_id: '00000000-0000-0000-0000-000000000001',
       full_name: 'الكاشير التجريبي',
       role: 'cashier',
       pin_hash: pinHash,
-      device_id: 'dev-001',
+      device_id: 'POS-01',
+      device_prefix: 'P1',
       shift_id: null,
     };
+    try {
+      await db.cashier_sessions.put(demoSession);
+    } catch {
+      // Ignore
+    }
+    return demoSession;
   }
+
   return null;
 }
 
@@ -125,7 +144,6 @@ export default function LoginScreen() {
   return (
     <div style={containerStyle}>
       <div style={cardStyle}>
-        {/* Brand */}
         <div
           style={{
             color: '#c9a96e',
@@ -141,14 +159,12 @@ export default function LoginScreen() {
           أدخل الرقم السري للدخول
         </div>
 
-        {/* PIN dots */}
         <div style={{ marginBottom: '24px', height: '20px' }}>
           {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
             <span key={i} style={dotStyle(i < pin.length)} />
           ))}
         </div>
 
-        {/* Error */}
         {error && (
           <div
             style={{
@@ -162,7 +178,6 @@ export default function LoginScreen() {
           </div>
         )}
 
-        {/* Keypad */}
         <div
           style={{
             display: 'grid',
@@ -183,14 +198,6 @@ export default function LoginScreen() {
                 color: key === '↵' ? '#1a1a1a' : '#f5f5f5',
                 opacity: loading ? 0.5 : 1,
               }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background =
-                  key === '↵' ? '#d4b57e' : '#3e3e3e';
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background =
-                  key === '↵' ? '#c9a96e' : key === '⌫' ? '#3a3a3a' : '#2e2e2e';
-              }}
             >
               {loading && key === '↵' ? '...' : key}
             </button>
@@ -198,7 +205,7 @@ export default function LoginScreen() {
         </div>
 
         <div style={{ color: '#555', fontSize: '0.65rem' }}>
-          {`PIN: 0000 (تجريبي)`}
+          PIN: 0000 (تجريبي)
         </div>
       </div>
     </div>

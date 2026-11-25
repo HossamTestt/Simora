@@ -36,18 +36,19 @@ npx next build           # production build
 | Phase 1 | Barcode label print sheet (/admin/products/labels) | ✅ Written | labels/page.tsx + BarcodeLabels.tsx |
 | Phase 1 | CSV/Excel export (/api/admin/export/catalog + stock) | ✅ Written | route.ts files exist |
 | Phase 1 | CSV Import with preview (/admin/products/import) | ✅ Written | ImportManager.tsx + actions.ts |
-| Phase 1 | Stock Ledger UI (/admin/inventory/ledger) | ❌ Not started | Missing page |
-| Phase 1 | Discrepancy screen (/admin/inventory/discrepancies) | ❌ Not started | Missing page |
-| Phase 1 | AdminNav links for new pages | ⚠️ Partial | Labels link added, ledger/discrepancies missing |
+| Phase 1 | Stock Ledger UI (/admin/inventory/ledger) | ✅ Done | ledger/page.tsx |
+| Phase 1 | Discrepancy screen (/admin/inventory/discrepancies) | ✅ Done | discrepancies/page.tsx |
+| Phase 1 | AdminNav links for new pages | ✅ Done | Ledger + Discrepancies + Labels links added |
 | Phase 2 | POS app scaffold (apps/pos) | ✅ Written | types, Dexie schema, Zustand stores, UI components |
-| Phase 2 | App.tsx + main.tsx | ❌ Not started | No entry point yet |
-| Phase 2 | LoginScreen (PIN keypad) | ❌ Not started |  |
-| Phase 2 | ShiftOpenScreen | ❌ Not started |  |
-| Phase 2 | POSScreen (product grid + cart) | ❌ Not started |  |
-| Phase 2 | ShiftCloseScreen + Z-report | ❌ Not started |  |
-| Phase 2 | HID barcode scanner listener | ❌ Not started |  |
-| Phase 3 | Offline sync / outbox | ❌ Not started |  |
-| Phase 3 | pos_sync RPC in Supabase | ❌ Not started |  |
+| Phase 2 | App.tsx + main.tsx | ✅ Done | state machine: Login→ShiftOpen→POS |
+| Phase 2 | LoginScreen (PIN keypad) | ✅ Done | PIN keypad, SHA-256 hash, online/offline auth stub |
+| Phase 2 | ShiftOpenScreen | ✅ Done | Opening cash form |
+| Phase 2 | POSScreen (product grid + cart) | ✅ Done | Search, variant grid, cart, payment modal, change calc |
+| Phase 2 | ShiftCloseScreen + Z-report | ✅ Done | Cash count, variance display |
+| Phase 2 | HID barcode scanner listener | ✅ Done | Global keydown buffer with 80ms inter-key timing |
+| Phase 3 | Offline sync / Dexie persistence / outbox | ✅ Done | outbox.ts, catalogSync.ts, syncEngine.ts, receipt.ts, crash-safe cartStore |
+| Phase 3 | pos_sync RPC & pos_catalog_snapshot in Supabase | ✅ Written | phase6_pos_sync.sql (needs Supabase run) |
+| Phase 3 | 500-op 2-device offline + double-replay test | ✅ Passed | tests/offline-sync.test.ts (30/30 tests pass) |
 | Phase 4 | Receipt printing | ❌ Not started |  |
 | Phase 5 | Electron/NSIS installer | ❌ Not started |  |
 | Phase 5 | Brand build system | ❌ Not started |  |

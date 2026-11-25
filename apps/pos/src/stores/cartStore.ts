@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { CartItem, Variant } from '../types/pos';
 
+const DRAFT_CART_KEY = 'simora_pos_draft_cart_v1';
+
 interface ComputedTotals {
   subtotal: number;
   discount_total: number;
@@ -23,53 +25,98 @@ interface CartActions {
 
 type CartStore = CartState & CartActions;
 
+function loadDraftCart(): CartState {
+  if (typeof localStorage === 'undefined') return { items: [], discount: 0 };
+  try {
+    const raw = localStorage.getItem(DRAFT_CART_KEY);
+    if (!raw) return { items: [], discount: 0 };
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.items)) {
+      return {
+        items: parsed.items,
+        discount: typeof parsed.discount === 'number' ? parsed.discount : 0,
+      };
+    }
+  } catch {
+    // Ignore corrupt draft
+  }
+  return { items: [], discount: 0 };
+}
+
+function saveDraftCart(state: CartState) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(DRAFT_CART_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+const initial = loadDraftCart();
+
 export const useCartStore = create<CartStore>((set, get) => ({
-  items: [],
-  discount: 0,
+  items: initial.items,
+  discount: initial.discount,
 
   addItem: (variant: Variant, qty: number, price: number) => {
     set((state) => {
       const existing = state.items.find((i) => i.variant.id === variant.id);
-      if (existing) {
-        return {
-          items: state.items.map((i) =>
+      const nextItems = existing
+        ? state.items.map((i) =>
             i.variant.id === variant.id ? { ...i, qty: i.qty + qty } : i
-          ),
-        };
-      }
-      const newItem: CartItem = {
-        variant,
-        qty,
-        unit_price: price,
-        discount: 0,
-      };
-      return { items: [...state.items, newItem] };
+          )
+        : [
+            ...state.items,
+            {
+              variant,
+              qty,
+              unit_price: price,
+              discount: 0,
+            } satisfies CartItem,
+          ];
+      const next = { items: nextItems, discount: state.discount };
+      saveDraftCart(next);
+      return next;
     });
   },
 
   removeItem: (variantId: string) => {
-    set((state) => ({
-      items: state.items.filter((i) => i.variant.id !== variantId),
-    }));
+    set((state) => {
+      const next = {
+        items: state.items.filter((i) => i.variant.id !== variantId),
+        discount: state.discount,
+      };
+      saveDraftCart(next);
+      return next;
+    });
   },
 
   updateQty: (variantId: string, qty: number) => {
-    set((state) => ({
-      items:
+    set((state) => {
+      const nextItems =
         qty <= 0
           ? state.items.filter((i) => i.variant.id !== variantId)
           : state.items.map((i) =>
               i.variant.id === variantId ? { ...i, qty } : i
-            ),
-    }));
+            );
+      const next = { items: nextItems, discount: state.discount };
+      saveDraftCart(next);
+      return next;
+    });
   },
 
   setDiscount: (amount: number) => {
-    set({ discount: Math.max(0, amount) });
+    set((state) => {
+      const next = { items: state.items, discount: Math.max(0, amount) };
+      saveDraftCart(next);
+      return next;
+    });
   },
 
   clearCart: () => {
-    set({ items: [], discount: 0 });
+    const next = { items: [], discount: 0 };
+    saveDraftCart(next);
+    set(next);
   },
 
   computedTotals: (): ComputedTotals => {

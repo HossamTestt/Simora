@@ -1,14 +1,60 @@
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useSessionStore } from '../../stores/sessionStore';
 import { Badge } from '../ui/Badge';
+import { flushOutbox, getPendingCount } from '../../lib/sync/syncEngine';
 
 interface POSLayoutProps {
   left: React.ReactNode;
   right: React.ReactNode;
+  onSyncComplete?: () => void;
 }
 
-export function POSLayout({ left, right }: POSLayoutProps) {
+export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const { cashier, shift, isOnline } = useSessionStore();
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [schemaError, setSchemaError] = useState(false);
+
+  const refreshPending = useCallback(async () => {
+    try {
+      const count = await getPendingCount();
+      setPendingCount(count);
+    } catch {
+      // Ignore if IndexedDB not ready
+    }
+  }, []);
+
+  const handleSyncNow = useCallback(async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await flushOutbox();
+      setPendingCount(res.pendingRemaining);
+      if (res.schemaIncompatible) {
+        setSchemaError(true);
+      }
+      onSyncComplete?.();
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, onSyncComplete]);
+
+  useEffect(() => {
+    refreshPending();
+    const timer = setInterval(() => {
+      refreshPending();
+      if (navigator.onLine) {
+        handleSyncNow();
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [refreshPending, handleSyncNow]);
+
+  useEffect(() => {
+    if (isOnline) {
+      handleSyncNow();
+    }
+  }, [isOnline, handleSyncNow]);
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -52,21 +98,52 @@ export function POSLayout({ left, right }: POSLayoutProps) {
 
   return (
     <div style={containerStyle}>
+      {schemaError && (
+        <div
+          style={{
+            background: '#7f1d1d',
+            color: '#fef2f2',
+            padding: '8px 16px',
+            fontSize: '0.85rem',
+            fontWeight: 700,
+            textAlign: 'center',
+          }}
+        >
+          ⚠ تحديث مطلوب: إصدار التطبيق غير متوافق مع الخادم — Update Required
+        </div>
+      )}
+
       {/* Header */}
       <header style={headerStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span style={{ color: '#c9a96e', fontWeight: 700, fontSize: '1.125rem' }}>
             SIMORA POS
           </span>
-          {shift && (
+          {shift && <Badge color="gold">Shift #{shift.id.slice(0, 8)}</Badge>}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {pendingCount > 0 && (
             <Badge color="gold">
-              Shift #{shift.id.slice(0, 8)}
+              ⏳ {pendingCount} بانتظار المزامنة
             </Badge>
           )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <button
+            onClick={handleSyncNow}
+            disabled={syncing || !isOnline}
+            style={{
+              background: '#2e2e2e',
+              border: '1px solid #3a3a3a',
+              color: isOnline ? '#c9a96e' : '#666',
+              padding: '4px 10px',
+              fontSize: '0.75rem',
+              cursor: isOnline && !syncing ? 'pointer' : 'not-allowed',
+              borderRadius: '2px',
+            }}
+          >
+            {syncing ? 'جاري المزامنة...' : '↻ مزامنة الآن'}
+          </button>
           <Badge color={isOnline ? 'green' : 'red'}>
-            {isOnline ? '● Online' : '● Offline'}
+            {isOnline ? '● متصل Online' : '● أوفلاين Offline'}
           </Badge>
           {cashier && (
             <span style={{ fontSize: '0.875rem', color: '#a0a0a0' }}>

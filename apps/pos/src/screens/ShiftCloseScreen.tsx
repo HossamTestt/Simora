@@ -1,35 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
+import db from '../lib/db/schema';
+import { recordShiftCloseOffline } from '../lib/sync/outbox';
 
 interface ShiftCloseScreenProps {
   onCancel?: () => void;
 }
 
 export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
-  const { shift, clearSession } = useSessionStore();
+  const { shift, cashier, clearSession } = useSessionStore();
   const [counted, setCounted] = useState('');
+  const [cashSalesTotal, setCashSalesTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [closed, setClosed] = useState(false);
+
+  useEffect(() => {
+    if (!shift) return;
+    let mounted = true;
+    async function computeCashSales() {
+      if (!shift) return;
+      const shiftSales = await db.sales.where('shift_id').equals(shift.id).toArray();
+      let sum = 0;
+      for (const s of shiftSales) {
+        if (s.status === 'voided') continue;
+        const payments = await db.sale_payments.where('sale_id').equals(s.id).toArray();
+        for (const p of payments) {
+          if (p.method === 'cash') {
+            sum += p.amount;
+          }
+        }
+      }
+      if (mounted) setCashSalesTotal(sum);
+    }
+    computeCashSales();
+    return () => {
+      mounted = false;
+    };
+  }, [shift]);
 
   if (!shift) return null;
 
   const openingCash = shift.opening_cash;
-  // TODO Phase 2: compute expected_cash from shift sales + cash movements
-  const expectedCash = openingCash; // stub: no sales tracked yet
+  const expectedCash = openingCash + cashSalesTotal;
   const countedVal = parseFloat(counted) || 0;
   const variance = countedVal - expectedCash;
 
   async function handleClose(e: React.FormEvent) {
     e.preventDefault();
+    if (!shift || !cashier) return;
     setLoading(true);
     try {
-      // TODO Phase 2/3: write closed shift to Dexie, add to sync outbox
-      console.log('[ShiftClose] Z-Report:', {
-        shift_id: shift?.id,
-        opening_cash: openingCash,
-        expected_cash: expectedCash,
+      await recordShiftCloseOffline({
+        id: shift.id,
+        closed_by: cashier.user_id,
         counted_cash: countedVal,
-        variance,
+        expected_cash: expectedCash,
       });
       setClosed(true);
     } finally {
@@ -90,7 +115,8 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
 
         {row('وقت الفتح', new Date(shift.opened_at).toLocaleString('ar-EG'))}
         {row('النقد الافتتاحي', `${openingCash.toFixed(2)} EGP`)}
-        {row('النقد المتوقع', `${expectedCash.toFixed(2)} EGP`)}
+        {row('مبيعات الكاش بالوردية', `${cashSalesTotal.toFixed(2)} EGP`)}
+        {row('النقد المتوقع بالدرج', `${expectedCash.toFixed(2)} EGP`, '#c9a96e')}
 
         <form onSubmit={handleClose} style={{ marginTop: '16px' }}>
           <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginBottom: '6px' }}>
