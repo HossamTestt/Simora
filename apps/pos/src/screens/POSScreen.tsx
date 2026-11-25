@@ -2,11 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { POSLayout } from '../components/layout/POSLayout';
 import { useCartStore } from '../stores/cartStore';
 import { useSessionStore } from '../stores/sessionStore';
-import type { Variant, SalePayment, PaymentMethod } from '../types/pos';
+import type { Variant, SalePayment, PaymentMethod, BrandSettings } from '../types/pos';
 import db from '../lib/db/schema';
 import { recordSaleOffline } from '../lib/sync/outbox';
 import { flushOutbox } from '../lib/sync/syncEngine';
 import ShiftCloseScreen from './ShiftCloseScreen';
+import ReceiptView, { type ReceiptData } from '../components/receipt/ReceiptView';
 
 // ─── Barcode scanner buffer (HID USB) ────────────────────────────────────────
 const SCAN_TIMEOUT_MS = 80;
@@ -251,12 +252,26 @@ export default function POSScreen() {
   const [showPayment, setShowPayment] = useState(false);
   const [showShiftClose, setShowShiftClose] = useState(false);
   const [lastSaleMsg, setLastSaleMsg] = useState<string | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
+  const [brandSettings, setBrandSettings] = useState<BrandSettings>({
+    brand_name: 'SIMORA',
+    currency: 'EGP',
+    receipt_header: 'أهلاً بكم',
+    receipt_footer: 'شكراً لتسوقكم معنا',
+    return_policy: 'الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة',
+    paper_width: 80,
+  });
   const [scanMsg, setScanMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const loadCatalogFromDexie = useCallback(async () => {
     const prods = await db.catalog_products.toArray();
     const vars = await db.catalog_variants.toArray();
+    const meta = await db.metadata.get('brand_settings');
+    if (meta?.value) {
+      setBrandSettings(meta.value as BrandSettings);
+    }
 
     // Seed starter offline demo items only if catalog is completely empty
     if (vars.length === 0 && prods.length === 0) {
@@ -325,7 +340,7 @@ export default function POSScreen() {
   async function handleConfirmSale(payments: SalePayment[]) {
     if (!cashier || !shift) return;
 
-    const { receiptNo } = await recordSaleOffline({
+    const { receiptNo, createdAt } = await recordSaleOffline({
       device_id: cashier.device_id,
       device_prefix: cashier.device_prefix || 'P1',
       shift_id: shift.id,
@@ -337,7 +352,22 @@ export default function POSScreen() {
       total: totals.total,
     });
 
+    const receiptData: ReceiptData = {
+      receiptNo,
+      createdAt,
+      cashierName: cashier.full_name,
+      deviceId: cashier.device_id,
+      items: [...items],
+      subtotal: totals.subtotal,
+      discountTotal: totals.discount_total,
+      total: totals.total,
+      payments: [...payments],
+      isCopy: false,
+    };
+
     await loadCatalogFromDexie();
+    setLastReceipt(receiptData);
+    setActiveReceipt(receiptData);
     setLastSaleMsg(`✓ فاتورة ${receiptNo} — ${totals.total.toFixed(2)} EGP`);
     clearCart();
     setShowPayment(false);
@@ -518,6 +548,17 @@ export default function POSScreen() {
           >
             مسح السلة
           </button>
+          {lastReceipt && (
+            <button
+              onClick={() => setActiveReceipt({ ...lastReceipt, isCopy: true })}
+              style={{
+                flex: 1, padding: '8px', background: 'none', border: '1px solid #c9a96e',
+                color: '#c9a96e', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
+              }}
+            >
+              🖨 نسخة آخر فاتورة
+            </button>
+          )}
           <button
             onClick={() => setShowShiftClose(true)}
             style={{
@@ -549,6 +590,13 @@ export default function POSScreen() {
           total={totals.total}
           onConfirm={handleConfirmSale}
           onClose={() => setShowPayment(false)}
+        />
+      )}
+      {activeReceipt && (
+        <ReceiptView
+          receipt={activeReceipt}
+          settings={brandSettings}
+          onClose={() => setActiveReceipt(null)}
         />
       )}
       {showShiftClose && <ShiftCloseScreen onCancel={() => setShowShiftClose(false)} />}

@@ -49,7 +49,7 @@ npx next build           # production build
 | Phase 3 | Offline sync / Dexie persistence / outbox | ✅ Done | outbox.ts, catalogSync.ts, syncEngine.ts, receipt.ts, crash-safe cartStore |
 | Phase 3 | pos_sync RPC & pos_catalog_snapshot in Supabase | ✅ Written | phase6_pos_sync.sql (needs Supabase run) |
 | Phase 3 | 500-op 2-device offline + double-replay test | ✅ Passed | tests/offline-sync.test.ts (30/30 tests pass) |
-| Phase 4 | Receipt printing | ❌ Not started |  |
+| Phase 4 | Receipt printing (80mm/58mm, Arabic OS driver, Code128, COPY) | ✅ Done | ReceiptView.tsx, barcode.ts, wired into POSScreen |
 | Phase 5 | Electron/NSIS installer | ❌ Not started |  |
 | Phase 5 | Brand build system | ❌ Not started |  |
 | Phase 5 | Licensing | ❌ Not started |  |
