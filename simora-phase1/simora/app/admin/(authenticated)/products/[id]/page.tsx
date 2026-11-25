@@ -30,7 +30,7 @@ export default async function EditProductPage({
 
   const { data: variants } = await supabase
     .from("product_variants")
-    .select("id, size, color, color_hex, sku, stock")
+    .select("id, size, color, color_hex, sku, stock, barcode")
     .eq("product_id", id);
 
   const { data: images } = await supabase

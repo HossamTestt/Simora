@@ -1,0 +1,9 @@
+{
+  "name": "SIMORA POS",
+  "short_name": "SIMORA",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1a1a1a",
+  "theme_color": "#c9a96e",
+  "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}]
+}

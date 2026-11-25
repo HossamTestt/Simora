@@ -17,6 +17,7 @@ interface VariantItem {
   color_hex: string | null;
   sku: string | null;
   stock: number;
+  barcode?: string | null;
 }
 
 interface ImageItem {
@@ -66,6 +67,7 @@ export default function ProductForm({
   const [newHex, setNewHex] = useState("#000000");
   const [newSku, setNewSku] = useState("");
   const [newStock, setNewStock] = useState(10);
+  const [newBarcode, setNewBarcode] = useState("");
   const [addingVariant, setAddingVariant] = useState(false);
 
   // Image upload state
@@ -110,12 +112,14 @@ export default function ProductForm({
       fd.append("color_hex", newHex);
       fd.append("sku", newSku);
       fd.append("stock", String(newStock));
+      fd.append("barcode", newBarcode);
 
       await saveVariantAction(fd);
       router.refresh();
       setNewSize("");
       setNewColor("");
       setNewSku("");
+      setNewBarcode("");
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Failed to add variant");
     } finally {
@@ -132,9 +136,7 @@ export default function ProductForm({
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Failed to delete variant");
     }
-  }
-
-  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  }  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     if (!product?.id) {
       alert("Please save the product details first before uploading images.");
       return;
@@ -462,6 +464,7 @@ export default function ProductForm({
                   <th className="py-2.5 px-3 text-start">Size</th>
                   <th className="py-2.5 px-3 text-start">Color</th>
                   <th className="py-2.5 px-3 text-start">SKU</th>
+                  <th className="py-2.5 px-3 text-start">Barcode</th>
                   <th className="py-2.5 px-3 text-center">Stock</th>
                   <th className="py-2.5 px-3 text-end">Action</th>
                 </tr>
@@ -482,6 +485,7 @@ export default function ProductForm({
                       </div>
                     </td>
                     <td className="py-2.5 px-3 font-mono text-muted">{v.sku || "—"}</td>
+                    <td className="py-2.5 px-3 font-mono text-muted text-[10px]">{v.barcode || "—"}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold">
                       {v.stock} pcs
                     </td>
@@ -505,7 +509,7 @@ export default function ProductForm({
             <div className="text-xs uppercase tracking-wider font-semibold text-stone-800">
               + Add New Variant
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[10px] text-muted uppercase mb-1">Size</label>
                 <input
@@ -553,6 +557,17 @@ export default function ProductForm({
                   value={newSku}
                   onChange={(e) => setNewSku(e.target.value)}
                   placeholder="e.g. SIM-01-M-BLK"
+                  className="w-full h-8 px-2 border border-line text-xs bg-white font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-muted uppercase mb-1">Barcode</label>
+                <input
+                  type="text"
+                  value={newBarcode}
+                  onChange={(e) => setNewBarcode(e.target.value)}
+                  placeholder="e.g. 6281234567890"
                   className="w-full h-8 px-2 border border-line text-xs bg-white font-mono"
                 />
               </div>

@@ -117,19 +117,20 @@ export async function saveVariantAction(formData: FormData) {
   const color_hex = formData.get("color_hex")?.toString()?.trim() || null;
   const sku = formData.get("sku")?.toString()?.trim() || null;
   const stock = Math.max(0, parseInt(formData.get("stock")?.toString() || "0", 10));
+  const barcode = formData.get("barcode")?.toString()?.trim() || null;
 
   if (!product_id) throw new Error("Product ID is required");
 
   if (id) {
     const { error } = await supabase
       .from("product_variants")
-      .update({ size, color, color_hex, sku, stock })
+      .update({ size, color, color_hex, sku, stock, barcode })
       .eq("id", id);
     if (error) throw error;
   } else {
     const { error } = await supabase
       .from("product_variants")
-      .insert({ product_id, size, color, color_hex, sku, stock });
+      .insert({ product_id, size, color, color_hex, sku, stock, barcode });
     if (error) throw error;
   }
 

@@ -69,6 +69,29 @@ export default function AdminNav({
       ),
     },
     {
+      href: "/admin/products/import",
+      label: isAr ? "استيراد المنتجات" : "Import Products",
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+      ),
+    },
+    {
+      href: "/api/admin/export/catalog",
+      label: isAr ? "تصدير الكتالوج" : "Export Catalog",
+      external: true,
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+      ),
+    },
+    {
       href: "/admin/categories",
       label: isAr ? "الأقسام" : "Categories",
       icon: (
@@ -295,24 +318,38 @@ export default function AdminNav({
               </div>
               <ul className="space-y-1">
                 {section.items.map((item) => {
-                  const isActive =
-                    item.href === "/admin"
-                      ? pathname === "/admin"
-                      : pathname.startsWith(item.href);
+                  const navItem = item as typeof item & { external?: boolean };
+                  const isActive = navItem.external
+                    ? false
+                    : item.href === "/admin"
+                    ? pathname === "/admin"
+                    : pathname.startsWith(item.href);
+                  const linkClass = `flex items-center gap-3 px-3 py-2 text-xs transition-colors rounded-none ${
+                    isActive
+                      ? "bg-black text-white font-medium shadow-sm"
+                      : "text-stone-700 hover:bg-sand/40 hover:text-black"
+                  }`;
                   return (
                     <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className={`flex items-center gap-3 px-3 py-2 text-xs transition-colors rounded-none ${
-                          isActive
-                            ? "bg-black text-white font-medium shadow-sm"
-                            : "text-stone-700 hover:bg-sand/40 hover:text-black"
-                        }`}
-                      >
-                        <span className={isActive ? "text-gold" : "text-stone-500"}>{item.icon}</span>
-                        <span>{item.label}</span>
-                      </Link>
+                      {navItem.external ? (
+                        <a
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className={linkClass}
+                        >
+                          <span className="text-stone-500">{item.icon}</span>
+                          <span>{item.label}</span>
+                        </a>
+                      ) : (
+                        <Link
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className={linkClass}
+                        >
+                          <span className={isActive ? "text-gold" : "text-stone-500"}>{item.icon}</span>
+                          <span>{item.label}</span>
+                        </Link>
+                      )}
                     </li>
                   );
                 })}
