@@ -1,33 +1,21 @@
 import { describe, it, expect } from "vitest";
+import { VALID_STATUS_TRANSITIONS } from "../lib/orders/constants";
 
 type OrderStatus =
   | "new"
+  | "pending_confirmation"
   | "confirmed"
-  | "processing"
+  | "preparing"
+  | "ready_for_shipping"
   | "shipped"
   | "delivered"
   | "cancelled"
-  | "returned"
-  | "failed_delivery"
-  | "on_hold";
+  | "returned";
 
 type StockPolicy = "on_order" | "on_confirm";
 
-// Transition map enforced in orders/actions.ts and schema.sql
-const VALID_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  new: ["confirmed", "processing", "cancelled", "on_hold"],
-  confirmed: ["processing", "shipped", "cancelled", "on_hold"],
-  processing: ["shipped", "cancelled", "on_hold"],
-  shipped: ["delivered", "failed_delivery", "returned"],
-  delivered: ["returned"],
-  cancelled: [],
-  returned: [],
-  failed_delivery: ["processing", "shipped", "cancelled"],
-  on_hold: ["new", "confirmed", "processing", "cancelled"],
-};
-
 function isValidTransition(from: OrderStatus, to: OrderStatus): boolean {
-  return VALID_TRANSITIONS[from]?.includes(to) ?? false;
+  return VALID_STATUS_TRANSITIONS[from]?.includes(to) ?? false;
 }
 
 // Simulates the DB trigger and apply_stock logic
@@ -48,8 +36,14 @@ function applyStockTransition(
   let delta = 0;
 
   if (policy === "on_confirm") {
-    // Should deduct when entering confirmed, processing, shipped, delivered if not already deducted
-    const isConfirmedState = ["confirmed", "processing", "shipped", "delivered"].includes(toStatus);
+    // Should deduct when entering confirmed, preparing, ready_for_shipping, shipped, delivered if not already deducted
+    const isConfirmedState = [
+      "confirmed",
+      "preparing",
+      "ready_for_shipping",
+      "shipped",
+      "delivered",
+    ].includes(toStatus);
     const isRestoringState = ["cancelled", "returned"].includes(toStatus);
 
     if (isConfirmedState && !stockDeducted) {
@@ -76,10 +70,11 @@ function applyStockTransition(
 
 describe("Stock Engine Transitions & Idempotency", () => {
   describe("Invalid Transition Protection", () => {
-    it("allows valid forward workflow: new -> confirmed -> processing -> shipped -> delivered", () => {
+    it("allows valid forward workflow: new -> confirmed -> preparing -> ready_for_shipping -> shipped -> delivered", () => {
       expect(isValidTransition("new", "confirmed")).toBe(true);
-      expect(isValidTransition("confirmed", "processing")).toBe(true);
-      expect(isValidTransition("processing", "shipped")).toBe(true);
+      expect(isValidTransition("confirmed", "preparing")).toBe(true);
+      expect(isValidTransition("preparing", "ready_for_shipping")).toBe(true);
+      expect(isValidTransition("ready_for_shipping", "shipped")).toBe(true);
       expect(isValidTransition("shipped", "delivered")).toBe(true);
     });
 
@@ -100,7 +95,7 @@ describe("Stock Engine Transitions & Idempotency", () => {
     });
 
     it("is strictly idempotent: does NOT double-deduct if already marked stock_deducted", () => {
-      const res = applyStockTransition("on_confirm", "confirmed", "processing", true, 8, 2);
+      const res = applyStockTransition("on_confirm", "confirmed", "preparing", true, 8, 2);
       expect(res.newStockDeducted).toBe(true);
       expect(res.newStock).toBe(8); // no change
       expect(res.delta).toBe(0);

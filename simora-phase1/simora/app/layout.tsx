@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import Providers from "@/components/Providers";
-import { Footer, Header, WhatsAppFab } from "@/components/Chrome";
 import { getLang } from "@/lib/lang";
-import { getDict } from "@/lib/i18n";
 import { getPublicSettings } from "@/lib/settings";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,8 +11,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang();
-  const t = getDict(lang);
-  const s = await getPublicSettings();
   return (
     <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
       <head>
@@ -27,10 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body className="min-h-screen flex flex-col">
         <Providers lang={lang}>
-          <Header s={s} t={t} />
-          <main className="flex-1">{children}</main>
-          <Footer s={s} t={t} />
-          <WhatsAppFab s={s} />
+          {children}
         </Providers>
       </body>
     </html>

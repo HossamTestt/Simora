@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { updateStoreSettingsAction } from "./actions";
+import type { EnabledModules } from "@/lib/settings";
 
 interface SettingsProps {
   brand: string;
@@ -30,6 +31,7 @@ interface SettingsProps {
     instructions_ar?: string;
     instructions_en?: string;
   };
+  modules?: EnabledModules;
 }
 
 export default function SettingsManager({
@@ -41,6 +43,7 @@ export default function SettingsManager({
   payments,
   instapay,
   vodafone,
+  modules = { storefront: true, pos: true, shipping: true, promotions: true, reviews: true },
 }: SettingsProps) {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -77,6 +80,89 @@ export default function SettingsManager({
           {msg.text}
         </div>
       )}
+
+      {/* Enabled Modules & White-Label Configuration */}
+      <div className="bg-white border border-line p-6 space-y-4">
+        <h2 className="text-xs uppercase tracking-wider font-semibold text-muted border-b border-line pb-2">
+          System Modules & White-Label Feature Toggles
+        </h2>
+        <p className="text-xs text-muted">
+          Enable or disable specific features per shop instance. When a module is turned off, its navigation links,
+          pages, and customer-facing interfaces are hidden automatically.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+          <label className="flex items-start gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
+            <input
+              type="checkbox"
+              name="module_storefront"
+              value="true"
+              defaultChecked={modules.storefront}
+              className="w-4 h-4 mt-0.5 accent-black"
+            />
+            <div>
+              <span className="text-xs font-semibold block">Customer Storefront</span>
+              <span className="text-[10px] text-stone-500">Public e-commerce catalog, cart, and online orders</span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
+            <input
+              type="checkbox"
+              name="module_pos"
+              value="true"
+              defaultChecked={modules.pos}
+              className="w-4 h-4 mt-0.5 accent-black"
+            />
+            <div>
+              <span className="text-xs font-semibold block">Offline POS & Retail</span>
+              <span className="text-[10px] text-stone-500">Physical shop cashier, barcode scanning, and thermal receipts</span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
+            <input
+              type="checkbox"
+              name="module_shipping"
+              value="true"
+              defaultChecked={modules.shipping}
+              className="w-4 h-4 mt-0.5 accent-black"
+            />
+            <div>
+              <span className="text-xs font-semibold block">Shipping & Delivery Rates</span>
+              <span className="text-[10px] text-stone-500">Governorate delivery rates and tracking numbers</span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
+            <input
+              type="checkbox"
+              name="module_promotions"
+              value="true"
+              defaultChecked={modules.promotions}
+              className="w-4 h-4 mt-0.5 accent-black"
+            />
+            <div>
+              <span className="text-xs font-semibold block">Promotions & Coupons</span>
+              <span className="text-[10px] text-stone-500">Discount codes and scheduled promotional campaigns</span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
+            <input
+              type="checkbox"
+              name="module_reviews"
+              value="true"
+              defaultChecked={modules.reviews}
+              className="w-4 h-4 mt-0.5 accent-black"
+            />
+            <div>
+              <span className="text-xs font-semibold block">Customer Reviews</span>
+              <span className="text-[10px] text-stone-500">Public rating moderation and review display</span>
+            </div>
+          </label>
+        </div>
+      </div>
 
       {/* Brand & Identity */}
       <div className="bg-white border border-line p-6 space-y-4">
@@ -153,11 +239,12 @@ export default function SettingsManager({
         </div>
       </div>
 
-      {/* Stock Engine Policies */}
+      {/* Warehouse & Stock Policies */}
       <div className="bg-white border border-line p-6 space-y-4">
         <h2 className="text-xs uppercase tracking-wider font-semibold text-muted border-b border-line pb-2">
-          Warehouse & Inventory Engine Policies
+          Warehouse & Inventory Policy
         </h2>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs uppercase tracking-wider text-muted mb-1 font-medium">
@@ -168,11 +255,11 @@ export default function SettingsManager({
               defaultValue={stockPolicy}
               className="w-full h-10 px-3 border border-line text-sm bg-white focus:outline-none"
             >
-              <option value="on_confirm">on_confirm (Deduct upon staff confirmation)</option>
-              <option value="on_order">on_order (Deduct immediately upon order placement)</option>
+              <option value="on_confirm">On Order Confirmation (Staff Confirms Order)</option>
+              <option value="on_order">On Placement (Immediately at Checkout)</option>
             </select>
             <span className="text-[10px] text-muted mt-1 block">
-              Enforced idempotently by Postgres database triggers
+              on_confirm is strongly recommended for Egyptian COD to prevent hold-ups on unconfirmed orders
             </span>
           </div>
 
@@ -182,24 +269,27 @@ export default function SettingsManager({
             </label>
             <input
               type="number"
-              min="1"
               name="low_stock_threshold"
+              min="1"
+              max="500"
               defaultValue={lowStockThreshold}
-              className="w-full h-10 px-3 border border-line text-sm font-mono focus:outline-none"
+              className="w-full h-10 px-3 border border-line text-sm focus:outline-none"
             />
             <span className="text-[10px] text-muted mt-1 block">
-              Triggers warning banner in inventory dashboard when SKU units fall below this number
+              Triggers visual low-stock warning indicators across catalog and admin inventory screens
             </span>
           </div>
         </div>
       </div>
 
-      {/* Payment Gateways Toggle */}
+      {/* Payment Gateways & Accounts */}
       <div className="bg-white border border-line p-6 space-y-4">
         <h2 className="text-xs uppercase tracking-wider font-semibold text-muted border-b border-line pb-2">
-          Payment Methods & Gateways
+          Payment Methods & Electronic Accounts
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+        {/* Enabled Methods Toggles */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="flex items-center gap-3 p-3 border border-line bg-sand/10 cursor-pointer">
             <input
               type="checkbox"
@@ -210,7 +300,7 @@ export default function SettingsManager({
             />
             <div>
               <span className="text-xs font-semibold block">Cash on Delivery (COD)</span>
-              <span className="text-[10px] text-stone-500">Collect payment upon courier delivery</span>
+              <span className="text-[10px] text-stone-500">Pay cash upon delivery</span>
             </div>
           </label>
 
@@ -318,7 +408,7 @@ export default function SettingsManager({
         <button
           type="submit"
           disabled={loading}
-          className="h-11 px-8 bg-black text-white hover:bg-gold text-xs uppercase tracking-widest font-medium transition-colors disabled:opacity-50"
+          className="h-11 px-8 bg-black text-white hover:bg-gold text-xs uppercase tracking-widest font-medium transition-colors disabled:opacity-50 cursor-pointer"
         >
           {loading ? "Saving Settings..." : "Save All Store Settings"}
         </button>
@@ -326,4 +416,3 @@ export default function SettingsManager({
     </form>
   );
 }
-

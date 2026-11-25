@@ -43,6 +43,14 @@ export async function updateStoreSettingsAction(formData: FormData) {
     instructions_en: formData.get("vodafone_instructions_en")?.toString()?.trim() || "",
   };
 
+  const enabledModules = {
+    storefront: formData.get("module_storefront") === "true",
+    pos: formData.get("module_pos") === "true",
+    shipping: formData.get("module_shipping") === "true",
+    promotions: formData.get("module_promotions") === "true",
+    reviews: formData.get("module_reviews") === "true",
+  };
+
   const updates = [
     { key: "brand_name", value: JSON.stringify(brandName) },
     { key: "whatsapp_number", value: JSON.stringify(whatsappNumber) },
@@ -52,6 +60,7 @@ export async function updateStoreSettingsAction(formData: FormData) {
     { key: "payment_methods_enabled", value: paymentMethods },
     { key: "instapay_details", value: instapayDetails },
     { key: "vodafone_cash_details", value: vodafoneDetails },
+    { key: "enabled_modules", value: enabledModules },
   ];
 
   for (const item of updates) {
@@ -64,7 +73,7 @@ export async function updateStoreSettingsAction(formData: FormData) {
   }
 
   revalidatePath("/admin/settings");
+  revalidatePath("/admin");
   revalidatePath("/");
   return { success: true };
 }
-

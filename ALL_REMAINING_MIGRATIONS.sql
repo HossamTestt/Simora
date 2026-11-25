@@ -22,7 +22,7 @@ create or replace function on_order_status_change() returns trigger language plp
 declare pol text;
 begin
   select value #>> '{}' into pol from settings where key = 'stock_policy';
-  if new.status in ('confirmed', 'processing', 'shipped') and pol = 'on_confirm' and not coalesce(new.stock_deducted, false) then
+  if new.status in ('confirmed', 'preparing', 'ready_for_shipping', 'shipped') and pol = 'on_confirm' and not coalesce(new.stock_deducted, false) then
     perform apply_stock(new.id, -1);
   end if;
   if new.status in ('cancelled','returned') and coalesce(new.stock_deducted, false) then
