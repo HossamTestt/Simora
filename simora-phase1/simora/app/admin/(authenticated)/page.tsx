@@ -62,28 +62,83 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
 
   const totalExpenses = (expenses || []).reduce((acc, e) => acc + Number(e.amount || 0), 0);
 
-  // 4. Calculate core metrics
+  // 3b. Fetch POS Sales in period (graceful fallback if phase5_ledger.sql not yet run)
+  let posSales: Array<{
+    id: string;
+    receipt_no: string;
+    subtotal: number;
+    discount_total: number;
+    total: number;
+    status: string;
+    created_at_client: string;
+  }> = [];
+  let posSaleItems: Array<{
+    sale_id: string;
+    variant_id: string;
+    name_snapshot: string;
+    unit_price: number;
+    unit_cost: number;
+    qty: number;
+  }> = [];
+  try {
+    const { data: sData } = await supabase
+      .from("sales")
+      .select("id, receipt_no, subtotal, discount_total, total, status, created_at_client")
+      .gte("created_at_client", startDate.toISOString())
+      .neq("status", "voided");
+    if (sData) {
+      posSales = sData;
+      const saleIds = sData.map((s) => s.id);
+      if (saleIds.length > 0) {
+        const { data: siData } = await supabase
+          .from("sale_items")
+          .select("sale_id, variant_id, name_snapshot, unit_price, unit_cost, qty")
+          .in("sale_id", saleIds.slice(0, 500));
+        if (siData) posSaleItems = siData;
+      }
+    }
+  } catch {
+    // sales table pending phase5_ledger.sql
+  }
+
+  // 4. Calculate core metrics (Online Orders + POS Sales unified)
   const nonCancelledOrders = (orders || []).filter((o) => o.status !== "cancelled");
   const paidOrders = nonCancelledOrders.filter(
     (o) => o.payment_status === "paid" || o.status === "delivered"
   );
+  const completedPosSales = posSales.filter((s) => s.status === "completed");
 
-  const totalRevenue = paidOrders.reduce((acc, o) => acc + Number(o.total || 0), 0);
-  const totalNetSales = paidOrders.reduce((acc, o) => acc + (Number(o.subtotal) - Number(o.discount)), 0);
+  const posRevenue = completedPosSales.reduce((acc, s) => acc + Number(s.total || 0), 0);
+  const posNetSales = completedPosSales.reduce(
+    (acc, s) => acc + (Number(s.subtotal || 0) - Number(s.discount_total || 0)),
+    0
+  );
+  const posUnits = posSaleItems.reduce((acc, it) => acc + (it.qty || 0), 0);
+  const posCOGS = posSaleItems.reduce(
+    (acc, it) => acc + Number(it.unit_cost || 0) * (it.qty || 0),
+    0
+  );
+
+  const totalRevenue = paidOrders.reduce((acc, o) => acc + Number(o.total || 0), 0) + posRevenue;
+  const totalNetSales =
+    paidOrders.reduce((acc, o) => acc + (Number(o.subtotal) - Number(o.discount)), 0) + posNetSales;
   const totalShippingCollected = paidOrders.reduce((acc, o) => acc + Number(o.shipping_fee || 0), 0);
-  const totalOrdersCount = orders?.length || 0;
-  const completedOrdersCount = (orders || []).filter((o) => o.status === "delivered").length;
+  const totalOrdersCount = (orders?.length || 0) + posSales.length;
+  const completedOrdersCount =
+    (orders || []).filter((o) => o.status === "delivered").length + completedPosSales.length;
   const pendingOrdersCount = (orders || []).filter((o) =>
     ["new", "pending_confirmation", "confirmed", "preparing", "ready_for_shipping", "shipped"].includes(o.status)
   ).length;
   const cancelledOrdersCount = (orders || []).filter((o) => o.status === "cancelled" || o.status === "returned").length;
 
-  const totalProductsSold = orderItems.reduce((acc, it) => acc + (it.quantity || 0), 0);
-  const totalCOGS = orderItems.reduce((acc, it) => acc + (Number(it.unit_cost || 0) * it.quantity), 0);
+  const totalProductsSold = orderItems.reduce((acc, it) => acc + (it.quantity || 0), 0) + posUnits;
+  const totalCOGS =
+    orderItems.reduce((acc, it) => acc + Number(it.unit_cost || 0) * it.quantity, 0) + posCOGS;
 
   // Profit = net sales - unit_cost - expenses
   const netProfit = totalNetSales - totalCOGS - totalExpenses;
-  const aov = paidOrders.length > 0 ? Math.round(totalRevenue / paidOrders.length) : 0;
+  const paidCount = paidOrders.length + completedPosSales.length;
+  const aov = paidCount > 0 ? Math.round(totalRevenue / paidCount) : 0;
 
   // 5. Build daily chart points
   const dailyMap = new Map<string, { revenue: number; orders: number }>();
@@ -93,6 +148,13 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     if (o.payment_status === "paid" || o.status === "delivered") {
       current.revenue += Number(o.total || 0);
     }
+    current.orders += 1;
+    dailyMap.set(day, current);
+  });
+  completedPosSales.forEach((s) => {
+    const day = new Date(s.created_at_client).toLocaleDateString("en-EG", { month: "short", day: "numeric" });
+    const current = dailyMap.get(day) || { revenue: 0, orders: 0 };
+    current.revenue += Number(s.total || 0);
     current.orders += 1;
     dailyMap.set(day, current);
   });

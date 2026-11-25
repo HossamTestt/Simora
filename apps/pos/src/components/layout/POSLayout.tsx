@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSessionStore } from '../../stores/sessionStore';
 import { Badge } from '../ui/Badge';
 import { flushOutbox, getPendingCount } from '../../lib/sync/syncEngine';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 interface POSLayoutProps {
   left: React.ReactNode;
@@ -14,6 +15,20 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [schemaError, setSchemaError] = useState(false);
+  const [showConnectModal, setShowConnectModal] = useState(false);
+  const [supaUrl, setSupaUrl] = useState(
+    () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_supabase_url') || '' : '')
+  );
+  const [supaKey, setSupaKey] = useState(
+    () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_supabase_anon_key') || '' : '')
+  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [connectMsg, setConnectMsg] = useState<string | null>(null);
+
+  const syncingRef = useRef(false);
+  const onSyncCompleteRef = useRef(onSyncComplete);
+  onSyncCompleteRef.current = onSyncComplete;
 
   const refreshPending = useCallback(async () => {
     try {
@@ -25,7 +40,12 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   }, []);
 
   const handleSyncNow = useCallback(async () => {
-    if (syncing) return;
+    if (syncingRef.current) return;
+    if (!isSupabaseConfigured) {
+      await refreshPending();
+      return;
+    }
+    syncingRef.current = true;
     setSyncing(true);
     try {
       const res = await flushOutbox();
@@ -33,17 +53,18 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
       if (res.schemaIncompatible) {
         setSchemaError(true);
       }
-      onSyncComplete?.();
+      onSyncCompleteRef.current?.();
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
-  }, [syncing, onSyncComplete]);
+  }, [refreshPending]);
 
   useEffect(() => {
     refreshPending();
     const timer = setInterval(() => {
       refreshPending();
-      if (navigator.onLine) {
+      if (navigator.onLine && isSupabaseConfigured) {
         handleSyncNow();
       }
     }, 30_000);
@@ -51,10 +72,33 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   }, [refreshPending, handleSyncNow]);
 
   useEffect(() => {
-    if (isOnline) {
+    if (isOnline && isSupabaseConfigured) {
       handleSyncNow();
     }
   }, [isOnline, handleSyncNow]);
+
+  async function handleSaveConnection(e: React.FormEvent) {
+    e.preventDefault();
+    setConnectMsg(null);
+    if (!supaUrl.trim() || !supaKey.trim()) {
+      setConnectMsg('أدخل رابط Supabase ومفتاح Anon Key');
+      return;
+    }
+    localStorage.setItem('simora_pos_supabase_url', supaUrl.trim());
+    localStorage.setItem('simora_pos_supabase_anon_key', supaKey.trim());
+
+    if (email.trim() && password) {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        setConnectMsg(`تم حفظ الإعدادات لكن فشل تسجيل الدخول: ${error.message}`);
+        return;
+      }
+    }
+    window.location.reload();
+  }
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -127,16 +171,33 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               ⏳ {pendingCount} بانتظار المزامنة
             </Badge>
           )}
+          {!isSupabaseConfigured && (
+            <button
+              onClick={() => setShowConnectModal(true)}
+              style={{
+                background: '#3a2a10',
+                border: '1px solid #c9a96e',
+                color: '#c9a96e',
+                padding: '4px 10px',
+                fontSize: '0.75rem',
+                cursor: 'pointer',
+                borderRadius: '2px',
+                fontWeight: 600,
+              }}
+            >
+              ⚙ ربط قاعدة البيانات
+            </button>
+          )}
           <button
             onClick={handleSyncNow}
-            disabled={syncing || !isOnline}
+            disabled={syncing || !isOnline || !isSupabaseConfigured}
             style={{
               background: '#2e2e2e',
               border: '1px solid #3a3a3a',
-              color: isOnline ? '#c9a96e' : '#666',
+              color: isOnline && isSupabaseConfigured ? '#c9a96e' : '#666',
               padding: '4px 10px',
               fontSize: '0.75rem',
-              cursor: isOnline && !syncing ? 'pointer' : 'not-allowed',
+              cursor: isOnline && !syncing && isSupabaseConfigured ? 'pointer' : 'not-allowed',
               borderRadius: '2px',
             }}
           >
@@ -158,6 +219,75 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
         <main style={leftPaneStyle}>{left}</main>
         <aside style={rightPaneStyle}>{right}</aside>
       </div>
+
+      {/* First-Run Supabase Connect Modal */}
+      {showConnectModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1200,
+          }}
+        >
+          <form
+            onSubmit={handleSaveConnection}
+            style={{
+              background: '#242424', border: '1px solid #3a3a3a', padding: '24px',
+              width: '400px', borderRadius: '4px', direction: 'rtl',
+              display: 'flex', flexDirection: 'column', gap: '12px',
+            }}
+          >
+            <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '1.05rem' }}>
+              ربط الكاشير بقاعدة بيانات المتجر (Supabase)
+            </div>
+            <input
+              type="url"
+              placeholder="Supabase URL (https://xxx.supabase.co)"
+              value={supaUrl}
+              onChange={(e) => setSupaUrl(e.target.value)}
+              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+            />
+            <input
+              type="text"
+              placeholder="Supabase Anon Key (eyJ...)"
+              value={supaKey}
+              onChange={(e) => setSupaKey(e.target.value)}
+              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+            />
+            <input
+              type="email"
+              placeholder="بريد الموظف / المالك (اختياري)"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+            />
+            <input
+              type="password"
+              placeholder="كلمة المرور"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+            />
+            {connectMsg && (
+              <div style={{ color: '#f87171', fontSize: '0.75rem' }}>{connectMsg}</div>
+            )}
+            <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setShowConnectModal(false)}
+                style={{ flex: 1, padding: '10px', background: 'none', border: '1px solid #3a3a3a', color: '#aaa', cursor: 'pointer' }}
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                style={{ flex: 2, padding: '10px', background: '#c9a96e', border: 'none', color: '#1a1a1a', fontWeight: 700, cursor: 'pointer' }}
+              >
+                حفظ ومزامنة الآن
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
