@@ -1,4 +1,4 @@
-import { supabase } from '../supabase';
+import { supabase, isSupabaseConfigured } from '../supabase';
 import db from '../db/schema';
 import type { SyncItemResult } from '../../types/pos';
 import { syncCatalog } from './catalogSync';
@@ -19,6 +19,10 @@ export async function getPendingCount(): Promise<number> {
 }
 
 export async function flushOutbox(): Promise<SyncRunSummary> {
+  if (!isSupabaseConfigured) {
+    const pendingRemaining = await getPendingCount();
+    return { synced: 0, duplicates: 0, failed: 0, pendingRemaining, error: 'not_configured' };
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const pendingRemaining = await getPendingCount();
     return { synced: 0, duplicates: 0, failed: 0, pendingRemaining, error: 'offline' };
