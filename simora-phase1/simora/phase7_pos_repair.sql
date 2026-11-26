@@ -50,7 +50,7 @@ begin
       pr.name_en,
       pr.price,
       pr.sale_price,
-      pr.is_active,
+      (pr.status = 'active') as is_active,
       coalesce(c.name_ar, c.name_en, 'عام') as category_name,
       coalesce(pr.updated_at, pr.created_at, now()) as updated_at
     from products pr
