@@ -18,6 +18,7 @@ interface CartActions {
   addItem: (variant: Variant, qty: number, price: number) => void;
   removeItem: (variantId: string) => void;
   updateQty: (variantId: string, qty: number) => void;
+  setItemDiscount: (variantId: string, discount: number) => void;
   setDiscount: (amount: number) => void;
   clearCart: () => void;
   computedTotals: () => ComputedTotals;
@@ -99,6 +100,17 @@ export const useCartStore = create<CartStore>((set, get) => ({
           : state.items.map((i) =>
               i.variant.id === variantId ? { ...i, qty } : i
             );
+      const next = { items: nextItems, discount: state.discount };
+      saveDraftCart(next);
+      return next;
+    });
+  },
+
+  setItemDiscount: (variantId: string, discount: number) => {
+    set((state) => {
+      const nextItems = state.items.map((i) =>
+        i.variant.id === variantId ? { ...i, discount: Math.max(0, discount) } : i
+      );
       const next = { items: nextItems, discount: state.discount };
       saveDraftCart(next);
       return next;

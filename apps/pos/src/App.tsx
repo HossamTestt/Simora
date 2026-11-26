@@ -1,9 +1,7 @@
-import React from 'react';
 import { useSessionStore } from './stores/sessionStore';
 import LoginScreen from './screens/LoginScreen';
 import ShiftOpenScreen from './screens/ShiftOpenScreen';
 import POSScreen from './screens/POSScreen';
-import ShiftCloseScreen from './screens/ShiftCloseScreen';
 
 export default function App() {
   const { cashier, shift } = useSessionStore();

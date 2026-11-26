@@ -1,4 +1,3 @@
-import React from 'react';
 import type { CartItem, SalePayment, BrandSettings } from '../../types/pos';
 import { encodeCode128Bars } from '../../lib/barcode';
 

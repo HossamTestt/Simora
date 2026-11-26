@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { POSLayout } from '../components/layout/POSLayout';
 import { useCartStore } from '../stores/cartStore';
 import { useSessionStore } from '../stores/sessionStore';
@@ -8,6 +8,8 @@ import { recordSaleOffline } from '../lib/sync/outbox';
 import { flushOutbox } from '../lib/sync/syncEngine';
 import ShiftCloseScreen from './ShiftCloseScreen';
 import ReceiptView, { type ReceiptData } from '../components/receipt/ReceiptView';
+import ReturnExchangeModal from '../components/pos/ReturnExchangeModal';
+import DiscountOverrideModal from '../components/pos/DiscountOverrideModal';
 
 // ─── Barcode scanner buffer (HID USB) ────────────────────────────────────────
 const SCAN_TIMEOUT_MS = 80;
@@ -244,13 +246,15 @@ function PaymentModal({
 
 // ─── Main POS Screen ──────────────────────────────────────────────────────────
 export default function POSScreen() {
-  const { items, addItem, removeItem, updateQty, clearCart, computedTotals } = useCartStore();
+  const { items, addItem, removeItem, updateQty, setDiscount, clearCart, computedTotals } = useCartStore();
   const { cashier, shift, clearSession } = useSessionStore();
   const [variants, setVariants] = useState<Variant[]>([]);
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [showShiftClose, setShowShiftClose] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [lastSaleMsg, setLastSaleMsg] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
@@ -526,18 +530,32 @@ export default function POSScreen() {
 
       {/* Action buttons */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <button
-          onClick={() => setShowPayment(true)}
-          disabled={items.length === 0}
-          style={{
-            padding: '14px', background: items.length > 0 ? '#c9a96e' : '#3a3a3a',
-            border: 'none', color: items.length > 0 ? '#1a1a1a' : '#666',
-            cursor: items.length > 0 ? 'pointer' : 'not-allowed',
-            fontWeight: 700, fontSize: '1rem', borderRadius: '2px', letterSpacing: '0.05em',
-          }}
-        >
-          ✓ تحصيل الدفع
-        </button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => setShowPayment(true)}
+            disabled={items.length === 0}
+            style={{
+              flex: 2, padding: '14px', background: items.length > 0 ? '#c9a96e' : '#3a3a3a',
+              border: 'none', color: items.length > 0 ? '#1a1a1a' : '#666',
+              cursor: items.length > 0 ? 'pointer' : 'not-allowed',
+              fontWeight: 700, fontSize: '1rem', borderRadius: '2px', letterSpacing: '0.05em',
+            }}
+          >
+            ✓ تحصيل الدفع
+          </button>
+          <button
+            onClick={() => setShowDiscountModal(true)}
+            disabled={items.length === 0}
+            style={{
+              flex: 1, padding: '14px 8px', background: '#2e2e2e',
+              border: '1px solid #c9a96e', color: items.length > 0 ? '#c9a96e' : '#666',
+              cursor: items.length > 0 ? 'pointer' : 'not-allowed',
+              fontWeight: 700, fontSize: '0.85rem', borderRadius: '2px',
+            }}
+          >
+            ٪ خصم
+          </button>
+        </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             onClick={clearCart}
@@ -548,6 +566,15 @@ export default function POSScreen() {
           >
             مسح السلة
           </button>
+          <button
+            onClick={() => setShowReturnModal(true)}
+            style={{
+              flex: 1, padding: '8px', background: 'none', border: '1px solid #3a6a8a',
+              color: '#60a5fa', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
+            }}
+          >
+            ↺ مرتجع
+          </button>
           {lastReceipt && (
             <button
               onClick={() => setActiveReceipt({ ...lastReceipt, isCopy: true })}
@@ -556,7 +583,7 @@ export default function POSScreen() {
                 color: '#c9a96e', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
               }}
             >
-              🖨 نسخة آخر فاتورة
+              🖨 نسخة
             </button>
           )}
           <button
@@ -590,6 +617,33 @@ export default function POSScreen() {
           total={totals.total}
           onConfirm={handleConfirmSale}
           onClose={() => setShowPayment(false)}
+        />
+      )}
+      {showDiscountModal && cashier && (
+        <DiscountOverrideModal
+          subtotal={totals.subtotal}
+          currentDiscount={totals.discount_total}
+          cashierRole={cashier.role}
+          cashierId={cashier.user_id}
+          onApply={(amt) => {
+            setDiscount(amt);
+            setShowDiscountModal(false);
+          }}
+          onClose={() => setShowDiscountModal(false)}
+        />
+      )}
+      {showReturnModal && cashier && (
+        <ReturnExchangeModal
+          deviceId={cashier.device_id}
+          devicePrefix={cashier.device_prefix || 'P1'}
+          cashierId={cashier.user_id}
+          onComplete={async (msg) => {
+            await loadCatalogFromDexie();
+            setShowReturnModal(false);
+            setLastSaleMsg(msg);
+            setTimeout(() => setLastSaleMsg(null), 4000);
+          }}
+          onClose={() => setShowReturnModal(false)}
         />
       )}
       {activeReceipt && (

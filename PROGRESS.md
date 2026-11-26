@@ -51,6 +51,9 @@ npx next build           # production build
 | Phase 3 | 500-op 2-device offline + double-replay test | ✅ Passed | tests/offline-sync.test.ts (30/30 tests pass) |
 | Phase 4 | Receipt printing (80mm/58mm, Arabic OS driver, Code128, COPY) | ✅ Done | ReceiptView.tsx, barcode.ts, wired into POSScreen |
 | Phase 5 | Electron/NSIS installer & daily JSON backup IPC | ✅ Done | electron/main.cjs, preload.cjs, electron-builder.yml |
+| Phase A (Demo-Ready) | Return/Exchange modal in POS (`ReturnExchangeModal.tsx`) | ✅ Done | Built + POS `tsc && vite build` clean |
+| Phase A (Demo-Ready) | Discount & Manager PIN Override (`DiscountOverrideModal.tsx`) | ✅ Done | 10% cashier limit + PIN override (9999 demo) + audit |
+| Phase A (Demo-Ready) | POS Devices & Staff Admin UI (`/admin/devices`) | ✅ Done | Register/toggle POS devices + staff list |
 | Phase 5 | Brand build system (`--brand=<name>`) | ✅ Done | brand.json, scripts/build-brand.mjs |
 | Phase 5 | Provisioning runbook (<1 hr) | ✅ Done | docs/PROVISIONING.md |
 | Phase 5 | Licensing & Vendor console | ❌ Not started | Pending central license server & vendor app |
