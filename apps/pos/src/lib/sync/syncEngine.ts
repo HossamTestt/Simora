@@ -28,6 +28,12 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
     return { synced: 0, duplicates: 0, failed: 0, pendingRemaining, error: 'offline' };
   }
 
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) {
+    const pendingRemaining = await getPendingCount();
+    return { synced: 0, duplicates: 0, failed: 0, pendingRemaining, error: 'auth_required' };
+  }
+
   const now = new Date();
   const nowIso = now.toISOString();
 

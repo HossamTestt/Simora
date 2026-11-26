@@ -68,8 +68,10 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
         setSchemaError(true);
       }
       if (res.error && res.error !== 'offline' && res.error !== 'not_configured') {
-        if (res.error.includes('forbidden')) {
-          setSyncError('يجب تسجيل الدخول بحساب الموظف/المدير للمزامنة مع قاعدة البيانات (اضغط 🔑 تسجيل دخول المزامنة)');
+        if (res.error === 'auth_required') {
+          // Handled cleanly by the 🔑 تسجيل دخول المزامنة button in header
+        } else if (res.error.includes('forbidden')) {
+          setSyncError('هذا الحساب لا يملك صلاحية موظف/مدير في المتجر (forbidden)');
         } else {
           setSyncError(`خطأ في المزامنة: ${res.error}`);
         }
@@ -246,7 +248,13 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
             </button>
           )}
           <button
-            onClick={handleSyncNow}
+            onClick={() => {
+              if (!isAuthed) {
+                setShowConnectModal(true);
+              } else {
+                handleSyncNow();
+              }
+            }}
             disabled={syncing || !isOnline || !isSupabaseConfigured}
             style={{
               background: '#2e2e2e',

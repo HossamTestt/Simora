@@ -395,3 +395,9 @@ begin
   return v_results;
 end;
 $$;
+
+revoke all on function pos_catalog_snapshot(timestamptz) from public, anon;
+grant execute on function pos_catalog_snapshot(timestamptz) to authenticated, service_role;
+
+revoke all on function pos_sync(jsonb) from public, anon;
+grant execute on function pos_sync(jsonb) to authenticated, service_role;

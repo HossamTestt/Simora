@@ -334,8 +334,8 @@ export default function POSScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'فشل تحميل المنتجات';
       setCatalogError(
-        msg.includes('forbidden')
-          ? 'يرجى تسجيل الدخول بحساب الموظف/المدير من زر "🔑 تسجيل دخول المزامنة" أعلى الشاشة لتحميل منتجات المخزون'
+        msg === 'AUTH_REQUIRED' || msg.includes('forbidden') || msg.includes('permission denied')
+          ? 'اضغط على زر "🔑 تسجيل دخول المزامنة" في الأعلى وسجّل ببريد وكلمة مرور الأدمن لتحميل منتجات المخزون الحقيقية.'
           : msg
       );
     } finally {

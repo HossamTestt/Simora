@@ -24,6 +24,11 @@ const DEMO_VARIANT_IDS = [
 ];
 
 export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) {
+    throw new Error('AUTH_REQUIRED');
+  }
+
   const existingCount = await db.catalog_variants.count();
   const nonDemoCount = await db.catalog_variants
     .filter((v) => !DEMO_VARIANT_IDS.includes(v.id))
