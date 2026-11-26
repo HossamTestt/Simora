@@ -4,6 +4,8 @@ import { useCartStore } from '../stores/cartStore';
 import { useSessionStore } from '../stores/sessionStore';
 import type { Variant, SalePayment, PaymentMethod, BrandSettings } from '../types/pos';
 import db from '../lib/db/schema';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { syncCatalog } from '../lib/sync/catalogSync';
 import { recordSaleOffline } from '../lib/sync/outbox';
 import { flushOutbox } from '../lib/sync/syncEngine';
 import ShiftCloseScreen from './ShiftCloseScreen';
@@ -250,6 +252,10 @@ export default function POSScreen() {
   const { cashier, shift, clearSession } = useSessionStore();
   const [variants, setVariants] = useState<Variant[]>([]);
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
+  const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [showShiftClose, setShowShiftClose] = useState(false);
@@ -277,13 +283,13 @@ export default function POSScreen() {
       setBrandSettings(meta.value as BrandSettings);
     }
 
-    // Seed starter offline demo items only if catalog is completely empty
-    if (vars.length === 0 && prods.length === 0) {
+    // Seed starter offline demo items ONLY when Supabase is not configured and catalog is empty
+    if (vars.length === 0 && prods.length === 0 && !isSupabaseConfigured) {
       const nowIso = new Date().toISOString();
       const seedProds = [
-        { id: '00000000-0000-0000-0000-000000000101', name_ar: 'تيشرت أسود', name_en: 'Black T-Shirt', price: 299, sale_price: null, updated_at: nowIso },
-        { id: '00000000-0000-0000-0000-000000000102', name_ar: 'جينز أزرق', name_en: 'Blue Jeans', price: 599, sale_price: null, updated_at: nowIso },
-        { id: '00000000-0000-0000-0000-000000000103', name_ar: 'هودي رمادي', name_en: 'Grey Hoodie', price: 449, sale_price: null, updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000101', name_ar: 'تيشرت أسود', name_en: 'Black T-Shirt', price: 299, sale_price: null, category_name: 'تيشرتات', updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000102', name_ar: 'جينز أزرق', name_en: 'Blue Jeans', price: 599, sale_price: null, category_name: 'بنطلونات', updated_at: nowIso },
+        { id: '00000000-0000-0000-0000-000000000103', name_ar: 'هودي رمادي', name_en: 'Grey Hoodie', price: 449, sale_price: null, category_name: 'هوديز', updated_at: nowIso },
       ];
       const seedVars = [
         { id: '00000000-0000-0000-0000-000000000201', product_id: '00000000-0000-0000-0000-000000000101', sku: 'TS-BLK-M', barcode: '6281234500001', size: 'M', color: 'Black', stock: 12, name_snapshot: 'تيشرت أسود', updated_at: nowIso },
@@ -299,20 +305,51 @@ export default function POSScreen() {
         '00000000-0000-0000-0000-000000000102': 599,
         '00000000-0000-0000-0000-000000000103': 449,
       });
+      setCategoryMap({
+        '00000000-0000-0000-0000-000000000101': 'تيشرتات',
+        '00000000-0000-0000-0000-000000000102': 'بنطلونات',
+        '00000000-0000-0000-0000-000000000103': 'هوديز',
+      });
       return;
     }
 
     const pMap: Record<string, number> = {};
+    const cMap: Record<string, string> = {};
     for (const p of prods) {
       pMap[p.id] = p.sale_price ?? p.price;
+      cMap[p.id] = p.category_name || 'عام';
     }
     setPriceMap(pMap);
+    setCategoryMap(cMap);
     setVariants(vars);
   }, []);
 
-  useEffect(() => {
-    loadCatalogFromDexie();
+  const refreshCatalogFromServer = useCallback(async (forceFull = false) => {
+    if (!isSupabaseConfigured || !navigator.onLine) return;
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      await syncCatalog(forceFull);
+      await loadCatalogFromDexie();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'فشل تحميل المنتجات';
+      setCatalogError(
+        msg.includes('forbidden')
+          ? 'يرجى تسجيل الدخول بحساب الموظف/المدير من زر "🔑 تسجيل دخول المزامنة" أعلى الشاشة لتحميل منتجات المخزون'
+          : msg
+      );
+    } finally {
+      setCatalogLoading(false);
+    }
   }, [loadCatalogFromDexie]);
+
+  useEffect(() => {
+    loadCatalogFromDexie().then(() => {
+      if (isSupabaseConfigured && navigator.onLine) {
+        refreshCatalogFromServer(false);
+      }
+    });
+  }, [loadCatalogFromDexie, refreshCatalogFromServer]);
 
   const handleBarcodeScan = useCallback(
     (barcode: string) => {
@@ -331,13 +368,19 @@ export default function POSScreen() {
 
   useBarcodeScanner(handleBarcodeScan);
 
-  const filtered = variants.filter(
-    (v) =>
-      !search ||
-      v.sku.toLowerCase().includes(search.toLowerCase()) ||
-      v.name_snapshot.includes(search) ||
-      (v.barcode ?? '').includes(search)
-  );
+  const categories = Array.from(new Set(Object.values(categoryMap).filter(Boolean)));
+
+  const filtered = variants.filter((v) => {
+    const cat = categoryMap[v.product_id] || 'عام';
+    if (selectedCategory !== 'ALL' && cat !== selectedCategory) return false;
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return (
+      v.sku.toLowerCase().includes(q) ||
+      v.name_snapshot.toLowerCase().includes(q) ||
+      (v.barcode ?? '').toLowerCase().includes(q)
+    );
+  });
 
   const totals = computedTotals();
 
@@ -383,18 +426,84 @@ export default function POSScreen() {
     }
   }
 
-  // Left pane: product search + grid
+  // Left pane: product search + dropdowns + grid
   const leftPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '12px' }}>
-      <input
-        ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)}
-        placeholder="ابحث بالاسم أو SKU أو الباركود..."
-        style={{
-          background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
-          padding: '10px 14px', fontSize: '0.9rem', borderRadius: '2px', outline: 'none',
-          direction: 'rtl', width: '100%', boxSizing: 'border-box',
-        }}
-      />
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '10px' }}>
+      {catalogError && (
+        <div
+          style={{
+            padding: '8px 12px', fontSize: '0.78rem', borderRadius: '2px',
+            background: '#451a03', color: '#fde68a', border: '1px solid #92400e',
+            direction: 'rtl',
+          }}
+        >
+          ⚠ {catalogError}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: '8px', direction: 'rtl', flexWrap: 'wrap' }}>
+        <input
+          ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder="ابحث بالاسم أو SKU أو الباركود..."
+          style={{
+            background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
+            padding: '9px 12px', fontSize: '0.85rem', borderRadius: '2px', outline: 'none',
+            direction: 'rtl', flex: '2 1 180px', boxSizing: 'border-box',
+          }}
+        />
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          style={{
+            background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
+            padding: '9px 10px', fontSize: '0.82rem', borderRadius: '2px', outline: 'none',
+            flex: '1 1 120px',
+          }}
+        >
+          <option value="ALL">كل الفئات ({variants.length})</option>
+          {categories.map((cat) => (
+            <option key={cat} value={cat}>{cat}</option>
+          ))}
+        </select>
+        <select
+          value=""
+          onChange={(e) => {
+            const v = variants.find((item) => item.id === e.target.value);
+            if (v) {
+              addItem(v, 1, priceMap[v.product_id] ?? 0);
+            }
+          }}
+          style={{
+            background: '#2e2e2e', border: '1px solid #c9a96e', color: '#c9a96e',
+            padding: '9px 10px', fontSize: '0.82rem', borderRadius: '2px', outline: 'none',
+            flex: '1 1 160px', fontWeight: 600,
+          }}
+        >
+          <option value="">+ اختر منتج من المخزون...</option>
+          {variants.map((v) => {
+            const p = priceMap[v.product_id] ?? 0;
+            const label = [v.name_snapshot, v.size, v.color, `${p} EGP`, `(${v.stock})`].filter(Boolean).join(' · ');
+            return (
+              <option key={v.id} value={v.id} style={{ color: '#f5f5f5', background: '#242424' }}>
+                {label}
+              </option>
+            );
+          })}
+        </select>
+        {isSupabaseConfigured && (
+          <button
+            type="button"
+            onClick={() => refreshCatalogFromServer(true)}
+            disabled={catalogLoading}
+            style={{
+              background: '#242424', border: '1px solid #3a3a3a', color: '#c9a96e',
+              padding: '9px 12px', fontSize: '0.8rem', borderRadius: '2px', cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {catalogLoading ? 'جاري التحديث...' : '↻ تحديث المخزون'}
+          </button>
+        )}
+      </div>
       {scanMsg && (
         <div
           style={{

@@ -11,9 +11,31 @@ export interface CatalogSyncResult {
   serverSchemaVersion?: string;
 }
 
-export async function syncCatalog(): Promise<CatalogSyncResult> {
+const DEMO_PRODUCT_IDS = [
+  '00000000-0000-0000-0000-000000000101',
+  '00000000-0000-0000-0000-000000000102',
+  '00000000-0000-0000-0000-000000000103',
+];
+const DEMO_VARIANT_IDS = [
+  '00000000-0000-0000-0000-000000000201',
+  '00000000-0000-0000-0000-000000000202',
+  '00000000-0000-0000-0000-000000000203',
+  '00000000-0000-0000-0000-000000000204',
+];
+
+export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult> {
+  const existingCount = await db.catalog_variants.count();
+  const nonDemoCount = await db.catalog_variants
+    .filter((v) => !DEMO_VARIANT_IDS.includes(v.id))
+    .count();
+
   const lastSyncMeta = await db.metadata.get('last_catalog_sync');
-  const since = typeof lastSyncMeta?.value === 'string' ? lastSyncMeta.value : null;
+  const since =
+    forceFull || existingCount === 0 || nonDemoCount === 0
+      ? null
+      : typeof lastSyncMeta?.value === 'string'
+      ? lastSyncMeta.value
+      : null;
 
   const { data, error } = await supabase.rpc('pos_catalog_snapshot', {
     p_since: since,
@@ -60,9 +82,11 @@ export async function syncCatalog(): Promise<CatalogSyncResult> {
     [db.catalog_products, db.catalog_variants, db.metadata],
     async () => {
       if (products.length > 0) {
+        await db.catalog_products.bulkDelete(DEMO_PRODUCT_IDS);
         await db.catalog_products.bulkPut(products);
       }
       if (adjustedVariants.length > 0) {
+        await db.catalog_variants.bulkDelete(DEMO_VARIANT_IDS);
         await db.catalog_variants.bulkPut(adjustedVariants);
       }
 

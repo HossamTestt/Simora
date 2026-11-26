@@ -39,6 +39,7 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
   let synced = 0;
   let duplicates = 0;
   let failed = 0;
+  let firstError: string | undefined;
 
   if (dueItems.length > 0) {
     const batch = dueItems.map((item) => ({
@@ -107,6 +108,9 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
             await db.outbox.delete(item.id);
           } else {
             failed++;
+            if (!firstError && res.error) {
+              firstError = res.error;
+            }
             const attempts = item.attempts + 1;
             const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
             await db.outbox.update(item.id, {
@@ -127,10 +131,12 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
     if (catRes.schemaIncompatible) {
       schemaIncompatible = true;
     }
-  } catch {
-    // Non-fatal during outbox flush
+  } catch (err) {
+    if (!firstError) {
+      firstError = err instanceof Error ? err.message : 'Catalog sync failed';
+    }
   }
 
   const pendingRemaining = await getPendingCount();
-  return { synced, duplicates, failed, pendingRemaining, schemaIncompatible };
+  return { synced, duplicates, failed, pendingRemaining, schemaIncompatible, error: firstError };
 }

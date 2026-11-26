@@ -15,6 +15,8 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [schemaError, setSchemaError] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [isAuthed, setIsAuthed] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [supaUrl, setSupaUrl] = useState(
     () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_supabase_url') || '' : '')
@@ -39,6 +41,17 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     }
   }, []);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    supabase.auth.getSession().then(({ data }) => {
+      setIsAuthed(Boolean(data.session));
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
+      setIsAuthed(Boolean(session));
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   const handleSyncNow = useCallback(async () => {
     if (syncingRef.current) return;
     if (!isSupabaseConfigured) {
@@ -47,11 +60,19 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     }
     syncingRef.current = true;
     setSyncing(true);
+    setSyncError(null);
     try {
       const res = await flushOutbox();
       setPendingCount(res.pendingRemaining);
       if (res.schemaIncompatible) {
         setSchemaError(true);
+      }
+      if (res.error && res.error !== 'offline' && res.error !== 'not_configured') {
+        if (res.error.includes('forbidden')) {
+          setSyncError('يجب تسجيل الدخول بحساب الموظف/المدير للمزامنة مع قاعدة البيانات (اضغط 🔑 تسجيل دخول المزامنة)');
+        } else {
+          setSyncError(`خطأ في المزامنة: ${res.error}`);
+        }
       }
       onSyncCompleteRef.current?.();
     } finally {
@@ -80,12 +101,14 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   async function handleSaveConnection(e: React.FormEvent) {
     e.preventDefault();
     setConnectMsg(null);
-    if (!supaUrl.trim() || !supaKey.trim()) {
-      setConnectMsg('أدخل رابط Supabase ومفتاح Anon Key');
-      return;
+    if (!isSupabaseConfigured) {
+      if (!supaUrl.trim() || !supaKey.trim()) {
+        setConnectMsg('أدخل رابط Supabase ومفتاح Anon Key');
+        return;
+      }
+      localStorage.setItem('simora_pos_supabase_url', supaUrl.trim());
+      localStorage.setItem('simora_pos_supabase_anon_key', supaKey.trim());
     }
-    localStorage.setItem('simora_pos_supabase_url', supaUrl.trim());
-    localStorage.setItem('simora_pos_supabase_anon_key', supaKey.trim());
 
     if (email.trim() && password) {
       const { error } = await supabase.auth.signInWithPassword({
@@ -93,11 +116,21 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
         password,
       });
       if (error) {
-        setConnectMsg(`تم حفظ الإعدادات لكن فشل تسجيل الدخول: ${error.message}`);
+        setConnectMsg(`فشل تسجيل الدخول: ${error.message}`);
         return;
       }
+    } else if (isSupabaseConfigured) {
+      setConnectMsg('أدخل البريد الإلكتروني وكلمة المرور');
+      return;
     }
-    window.location.reload();
+
+    setShowConnectModal(false);
+    setSyncError(null);
+    if (isSupabaseConfigured) {
+      handleSyncNow();
+    } else {
+      window.location.reload();
+    }
   }
 
   const containerStyle: React.CSSProperties = {
@@ -157,6 +190,30 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
         </div>
       )}
 
+      {syncError && (
+        <div
+          style={{
+            background: '#451a03',
+            color: '#fde68a',
+            padding: '6px 16px',
+            fontSize: '0.8rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            direction: 'rtl',
+            borderBottom: '1px solid #92400e',
+          }}
+        >
+          <span>⚠ {syncError}</span>
+          <button
+            onClick={() => setSyncError(null)}
+            style={{ background: 'none', border: 'none', color: '#fde68a', cursor: 'pointer', fontSize: '0.9rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <header style={headerStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -171,7 +228,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               ⏳ {pendingCount} بانتظار المزامنة
             </Badge>
           )}
-          {!isSupabaseConfigured && (
+          {(!isSupabaseConfigured || !isAuthed) && (
             <button
               onClick={() => setShowConnectModal(true)}
               style={{
@@ -185,7 +242,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                 fontWeight: 600,
               }}
             >
-              ⚙ ربط قاعدة البيانات
+              {!isSupabaseConfigured ? '⚙ ربط قاعدة البيانات' : '🔑 تسجيل دخول المزامنة'}
             </button>
           )}
           <button
@@ -237,22 +294,26 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
             }}
           >
             <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '1.05rem' }}>
-              ربط الكاشير بقاعدة بيانات المتجر (Supabase)
+              {isSupabaseConfigured ? 'تسجيل دخول الموظف / المالك للمزامنة' : 'ربط الكاشير بقاعدة بيانات المتجر (Supabase)'}
             </div>
-            <input
-              type="url"
-              placeholder="Supabase URL (https://xxx.supabase.co)"
-              value={supaUrl}
-              onChange={(e) => setSupaUrl(e.target.value)}
-              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
-            />
-            <input
-              type="text"
-              placeholder="Supabase Anon Key (eyJ...)"
-              value={supaKey}
-              onChange={(e) => setSupaKey(e.target.value)}
-              style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
-            />
+            {!isSupabaseConfigured && (
+              <>
+                <input
+                  type="url"
+                  placeholder="Supabase URL (https://xxx.supabase.co)"
+                  value={supaUrl}
+                  onChange={(e) => setSupaUrl(e.target.value)}
+                  style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+                />
+                <input
+                  type="text"
+                  placeholder="Supabase Anon Key (eyJ...)"
+                  value={supaKey}
+                  onChange={(e) => setSupaKey(e.target.value)}
+                  style={{ padding: '8px', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#fff', direction: 'ltr' }}
+                />
+              </>
+            )}
             <input
               type="email"
               placeholder="بريد الموظف / المالك (اختياري)"

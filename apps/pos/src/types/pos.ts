@@ -8,6 +8,7 @@ export interface Product {
   name_en: string;
   price: number;
   sale_price: number | null;
+  category_name?: string;
   is_active?: boolean;
 }
 

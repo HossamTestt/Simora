@@ -80,6 +80,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     unit_cost: number;
     qty: number;
   }> = [];
+  let posReturnsTotal = 0;
   try {
     const { data: sData } = await supabase
       .from("sales")
@@ -97,6 +98,13 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
         if (siData) posSaleItems = siData;
       }
     }
+    const { data: retData } = await supabase
+      .from("sales_returns")
+      .select("refund_total")
+      .gte("created_at_client", startDate.toISOString());
+    if (retData) {
+      posReturnsTotal = retData.reduce((acc, r) => acc + Number(r.refund_total || 0), 0);
+    }
   } catch {
     // sales table pending phase5_ledger.sql
   }
@@ -108,10 +116,13 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
   );
   const completedPosSales = posSales.filter((s) => s.status === "completed");
 
-  const posRevenue = completedPosSales.reduce((acc, s) => acc + Number(s.total || 0), 0);
-  const posNetSales = completedPosSales.reduce(
-    (acc, s) => acc + (Number(s.subtotal || 0) - Number(s.discount_total || 0)),
-    0
+  const posRevenue = Math.max(0, completedPosSales.reduce((acc, s) => acc + Number(s.total || 0), 0) - posReturnsTotal);
+  const posNetSales = Math.max(
+    0,
+    completedPosSales.reduce(
+      (acc, s) => acc + (Number(s.subtotal || 0) - Number(s.discount_total || 0)),
+      0
+    ) - posReturnsTotal
   );
   const posUnits = posSaleItems.reduce((acc, it) => acc + (it.qty || 0), 0);
   const posCOGS = posSaleItems.reduce(
@@ -182,6 +193,13 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     const cur = prodSalesMap.get(key) || { name: it.name_snapshot, units: 0, revenue: 0 };
     cur.units += it.quantity;
     cur.revenue += Number(it.unit_price) * it.quantity;
+    prodSalesMap.set(key, cur);
+  });
+  posSaleItems.forEach((it) => {
+    const key = it.variant_id || it.name_snapshot;
+    const cur = prodSalesMap.get(key) || { name: it.name_snapshot, units: 0, revenue: 0 };
+    cur.units += it.qty || 0;
+    cur.revenue += Number(it.unit_price || 0) * (it.qty || 0);
     prodSalesMap.set(key, cur);
   });
 

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
 import type { CashierSession } from '../types/pos';
 import db from '../lib/db/schema';
@@ -29,12 +29,15 @@ async function authenticateCashier(pin: string): Promise<CashierSession | null> 
     // Fallback if DB not ready
   }
 
-  // 2. Local fallback demo cashier when DB has no cached staff yet
-  if (pin === '0000') {
+  // 2. Local fallback demo accounts when DB has no cached staff yet
+  if (pin === '0000' || pin === '9999') {
+    const isManager = pin === '9999';
     const demoSession: CashierSession = {
-      user_id: '00000000-0000-0000-0000-000000000001',
-      full_name: 'الكاشير التجريبي',
-      role: 'cashier',
+      user_id: isManager
+        ? '00000000-0000-0000-0000-000000000099'
+        : '00000000-0000-0000-0000-000000000001',
+      full_name: isManager ? 'المدير (Owner)' : 'الكاشير التجريبي',
+      role: isManager ? 'owner' : 'cashier',
       pin_hash: pinHash,
       device_id: 'POS-01',
       device_prefix: 'P1',
@@ -95,6 +98,22 @@ export default function LoginScreen() {
     },
     [pin, loading, setSession]
   );
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key >= '0' && e.key <= '9') {
+        handleKey(e.key);
+      } else if (e.key === 'Backspace') {
+        handleKey('⌫');
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handleKey('↵');
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleKey]);
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -204,8 +223,8 @@ export default function LoginScreen() {
           ))}
         </div>
 
-        <div style={{ color: '#555', fontSize: '0.65rem' }}>
-          PIN: 0000 (تجريبي)
+        <div style={{ color: '#888', fontSize: '0.7rem' }}>
+          كاشير: 0000 · مدير: 9999
         </div>
       </div>
     </div>
