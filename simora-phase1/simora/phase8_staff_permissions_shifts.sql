@@ -1,11 +1,36 @@
 -- ==============================================================================
 -- SIMORA — Phase 8 Migration:
--- 1. Device password (device_pin_hash) on devices
--- 2. POS Staff table (pos_staff) with PIN hash & granular permissions
--- 3. Granular permissions on staff_profiles for web admin
--- 4. Shift Handover audit columns on shifts
--- 5. Updated pos_catalog_snapshot & pos_sync RPCs
+-- 1. Helper functions: is_staff(), is_owner()
+-- 2. Device password (device_pin_hash) on devices
+-- 3. POS Staff table (pos_staff) with PIN hash & granular permissions
+-- 4. Granular permissions on staff_profiles for web admin
+-- 5. Shift Handover audit columns on shifts
+-- 6. Updated pos_catalog_snapshot & pos_sync RPCs
 -- ==============================================================================
+
+-- 0. Ensure helper functions exist (idempotent)
+create or replace function is_staff()
+returns boolean
+language sql security definer set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from staff_profiles
+    where user_id = auth.uid()
+  );
+$$;
+
+create or replace function is_owner()
+returns boolean
+language sql security definer set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from staff_profiles
+    where user_id = auth.uid()
+      and role in ('owner', 'system_admin')
+  );
+$$;
 
 -- 1. Device password hash
 alter table devices add column if not exists device_pin_hash text;
