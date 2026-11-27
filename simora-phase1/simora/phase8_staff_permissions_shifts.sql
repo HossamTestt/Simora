@@ -28,7 +28,7 @@ as $$
   select exists (
     select 1 from staff_profiles
     where user_id = auth.uid()
-      and role in ('owner', 'system_admin')
+      and role = 'owner'
   );
 $$;
 
