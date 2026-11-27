@@ -88,9 +88,15 @@ export interface Shift {
   id: string;
   device_id: string;
   cashier_id: string;
+  cashier_name?: string;
   opening_cash: number;
   counted_cash?: number;
   expected_cash?: number;
+  cash_sales_total?: number;
+  cash_refunds_total?: number;
+  card_total?: number;
+  handover_to?: string;
+  handover_notes?: string;
   status: 'open' | 'closed';
   opened_at: string; // ISO 8601
   closed_at?: string;
@@ -101,6 +107,7 @@ export interface CashierSession {
   full_name: string;
   role: string;
   pin_hash: string;
+  permissions?: Record<string, boolean>;
   device_id: string;
   device_prefix: string;
   shift_id: string | null;

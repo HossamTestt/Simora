@@ -62,6 +62,8 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
 
   const products: StoredProduct[] = Array.isArray(data?.products) ? data.products : [];
   const variants: StoredVariant[] = Array.isArray(data?.variants) ? data.variants : [];
+  const staffList = Array.isArray(data?.staff) ? data.staff : [];
+  const devicesList = Array.isArray(data?.devices) ? data.devices : [];
   const settingsObj = (data?.settings ?? {}) as Record<string, unknown>;
   const serverTime = String(data?.server_time ?? new Date().toISOString());
 
@@ -84,7 +86,7 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
 
   await db.transaction(
     'rw',
-    [db.catalog_products, db.catalog_variants, db.metadata],
+    [db.catalog_products, db.catalog_variants, db.cashier_sessions, db.metadata],
     async () => {
       if (products.length > 0) {
         await db.catalog_products.bulkDelete(DEMO_PRODUCT_IDS);
@@ -93,6 +95,30 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
       if (adjustedVariants.length > 0) {
         await db.catalog_variants.bulkDelete(DEMO_VARIANT_IDS);
         await db.catalog_variants.bulkPut(adjustedVariants);
+      }
+
+      if (staffList.length > 0) {
+        const activeDeviceId =
+          (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
+        const activePrefix =
+          (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
+        await db.cashier_sessions.clear();
+        await db.cashier_sessions.bulkPut(
+          staffList.map((st: Record<string, unknown>) => ({
+            user_id: String(st.auth_user_id || st.id),
+            full_name: String(st.full_name || 'Staff'),
+            role: String(st.role || 'staff'),
+            pin_hash: String(st.pin_hash || ''),
+            permissions: (st.permissions as Record<string, boolean>) || {},
+            device_id: activeDeviceId,
+            device_prefix: activePrefix,
+            shift_id: null,
+          }))
+        );
+      }
+
+      if (devicesList.length > 0) {
+        await db.metadata.put({ key: 'pos_devices', value: devicesList });
       }
 
       const brandSettings: BrandSettings = {

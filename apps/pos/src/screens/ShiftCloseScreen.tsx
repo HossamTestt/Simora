@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
 import db from '../lib/db/schema';
 import { recordShiftCloseOffline } from '../lib/sync/outbox';
+import { flushOutbox } from '../lib/sync/syncEngine';
 
 interface ShiftCloseScreenProps {
   onCancel?: () => void;
@@ -10,9 +11,20 @@ interface ShiftCloseScreenProps {
 export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
   const { shift, cashier, clearSession } = useSessionStore();
   const [counted, setCounted] = useState('');
+  const [handoverTo, setHandoverTo] = useState('');
+  const [handoverNotes, setHandoverNotes] = useState('');
+  const [staffNames, setStaffNames] = useState<string[]>([]);
   const [cashSalesTotal, setCashSalesTotal] = useState(0);
+  const [cardTotal, setCardTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [closed, setClosed] = useState(false);
+
+  useEffect(() => {
+    db.cashier_sessions
+      .toArray()
+      .then((list) => setStaffNames(list.map((s) => s.full_name).filter(Boolean)))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!shift) return;
@@ -20,17 +32,23 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
     async function computeCashSales() {
       if (!shift) return;
       const shiftSales = await db.sales.where('shift_id').equals(shift.id).toArray();
-      let sum = 0;
+      let cashSum = 0;
+      let nonCashSum = 0;
       for (const s of shiftSales) {
         if (s.status === 'voided') continue;
         const payments = await db.sale_payments.where('sale_id').equals(s.id).toArray();
         for (const p of payments) {
           if (p.method === 'cash') {
-            sum += p.amount;
+            cashSum += p.amount;
+          } else {
+            nonCashSum += p.amount;
           }
         }
       }
-      if (mounted) setCashSalesTotal(sum);
+      if (mounted) {
+        setCashSalesTotal(cashSum);
+        setCardTotal(nonCashSum);
+      }
     }
     computeCashSales();
     return () => {
@@ -47,7 +65,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
 
   async function handleClose(e: React.FormEvent) {
     e.preventDefault();
-    if (!shift || !cashier) return;
+    if (!shift || !cashier || !handoverTo.trim()) return;
     setLoading(true);
     try {
       await recordShiftCloseOffline({
@@ -55,7 +73,15 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
         closed_by: cashier.user_id,
         counted_cash: countedVal,
         expected_cash: expectedCash,
+        cash_sales_total: cashSalesTotal,
+        cash_refunds_total: 0,
+        card_total: cardTotal,
+        handover_to: handoverTo.trim(),
+        handover_notes: handoverNotes.trim(),
       });
+      if (navigator.onLine) {
+        flushOutbox().catch(() => {});
+      }
       setClosed(true);
     } finally {
       setLoading(false);
@@ -116,6 +142,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
         {row('وقت الفتح', new Date(shift.opened_at).toLocaleString('ar-EG'))}
         {row('النقد الافتتاحي', `${openingCash.toFixed(2)} EGP`)}
         {row('مبيعات الكاش بالوردية', `${cashSalesTotal.toFixed(2)} EGP`)}
+        {row('مبيعات البطاقة / InstaPay / فودافون', `${cardTotal.toFixed(2)} EGP`)}
         {row('النقد المتوقع بالدرج', `${expectedCash.toFixed(2)} EGP`, '#c9a96e')}
 
         <form onSubmit={handleClose} style={{ marginTop: '16px' }}>
@@ -131,6 +158,43 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
               borderRadius: '2px', outline: 'none',
             }}
             placeholder="0.00"
+          />
+
+          <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginTop: '12px', marginBottom: '6px' }}>
+            تسليم العهدة إلى (اسم المُستلِم للوردية التالية) *
+          </label>
+          <input
+            type="text"
+            list="pos-staff-list"
+            value={handoverTo}
+            onChange={(e) => setHandoverTo(e.target.value)}
+            required
+            placeholder="اختر أو اكتب اسم المستلم..."
+            style={{
+              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              fontSize: '0.9rem', padding: '8px 10px', boxSizing: 'border-box',
+              borderRadius: '2px', outline: 'none',
+            }}
+          />
+          <datalist id="pos-staff-list">
+            {staffNames.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+
+          <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginTop: '10px', marginBottom: '4px' }}>
+            ملاحظات الاستلام والتسليم (اختياري)
+          </label>
+          <input
+            type="text"
+            value={handoverNotes}
+            onChange={(e) => setHandoverNotes(e.target.value)}
+            placeholder="أي ملاحظات على الدرج أو العجز/الزيادة..."
+            style={{
+              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              fontSize: '0.8rem', padding: '8px 10px', boxSizing: 'border-box',
+              borderRadius: '2px', outline: 'none',
+            }}
           />
 
           {counted !== '' && (
@@ -161,13 +225,13 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
               </button>
             )}
             <button
-              type="submit" disabled={loading || counted === ''}
+              type="submit" disabled={loading || counted === '' || !handoverTo.trim()}
               style={{
                 flex: 2, padding: '12px',
-                background: counted !== '' ? '#c9a96e' : '#3a3a3a',
+                background: counted !== '' && handoverTo.trim() ? '#c9a96e' : '#3a3a3a',
                 border: 'none',
-                color: counted !== '' ? '#1a1a1a' : '#666',
-                cursor: counted !== '' ? 'pointer' : 'not-allowed',
+                color: counted !== '' && handoverTo.trim() ? '#1a1a1a' : '#666',
+                cursor: counted !== '' && handoverTo.trim() ? 'pointer' : 'not-allowed',
                 fontWeight: 700, fontSize: '0.95rem', borderRadius: '2px',
               }}
             >

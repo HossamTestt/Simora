@@ -129,6 +129,7 @@ export async function recordShiftOpenOffline(shift: Shift) {
         id: shift.id,
         device_id: shift.device_id,
         cashier_id: shift.cashier_id,
+        cashier_name: shift.cashier_name ?? '',
         opening_cash: shift.opening_cash,
         opened_at: shift.opened_at,
       },
@@ -143,6 +144,11 @@ export async function recordShiftCloseOffline(params: {
   closed_by: string;
   counted_cash: number;
   expected_cash: number;
+  cash_sales_total?: number;
+  cash_refunds_total?: number;
+  card_total?: number;
+  handover_to?: string;
+  handover_notes?: string;
   notes?: string;
 }) {
   const nowIso = new Date().toISOString();
@@ -151,6 +157,11 @@ export async function recordShiftCloseOffline(params: {
       status: 'closed',
       counted_cash: params.counted_cash,
       expected_cash: params.expected_cash,
+      cash_sales_total: params.cash_sales_total ?? 0,
+      cash_refunds_total: params.cash_refunds_total ?? 0,
+      card_total: params.card_total ?? 0,
+      handover_to: params.handover_to ?? '',
+      handover_notes: params.handover_notes ?? '',
       closed_at: nowIso,
     });
 
@@ -162,7 +173,12 @@ export async function recordShiftCloseOffline(params: {
         closed_by: params.closed_by,
         counted_cash: params.counted_cash,
         expected_cash: params.expected_cash,
-        notes: params.notes ?? '',
+        cash_sales_total: params.cash_sales_total ?? 0,
+        cash_refunds_total: params.cash_refunds_total ?? 0,
+        card_total: params.card_total ?? 0,
+        handover_to: params.handover_to ?? '',
+        handover_notes: params.handover_notes ?? '',
+        notes: params.handover_notes ?? params.notes ?? '',
         closed_at: nowIso,
       },
       created_at: nowIso,

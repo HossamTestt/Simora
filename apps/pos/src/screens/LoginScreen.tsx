@@ -13,24 +13,44 @@ export async function hashPin(pin: string): Promise<string> {
     .join('');
 }
 
-async function authenticateCashier(pin: string): Promise<CashierSession | null> {
+interface SyncedDevice {
+  id: string;
+  name: string;
+  prefix: string;
+  device_pin_hash?: string | null;
+}
+
+const DEMO_USER_IDS = new Set([
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000099',
+]);
+
+async function authenticateCashier(
+  pin: string,
+  deviceId: string,
+  devicePrefix: string
+): Promise<CashierSession | null> {
   const pinHash = await hashPin(pin);
 
-  // 1. Check local Dexie cache (works 100% offline after prior online login)
+  // 1. Check local Dexie cache (synced from pos_staff or prior login)
+  let hasRealStaff = false;
   try {
-    const cached = await db.cashier_sessions
-      .where('pin_hash')
-      .equals(pinHash)
-      .first();
-    if (cached) {
-      return cached;
+    const allStaff = await db.cashier_sessions.toArray();
+    hasRealStaff = allStaff.some((s) => !DEMO_USER_IDS.has(s.user_id));
+    const matched = allStaff.find((s) => s.pin_hash === pinHash);
+    if (matched) {
+      return {
+        ...matched,
+        device_id: deviceId,
+        device_prefix: devicePrefix,
+      };
     }
   } catch {
     // Fallback if DB not ready
   }
 
-  // 2. Local fallback demo accounts when DB has no cached staff yet
-  if (pin === '0000' || pin === '9999') {
+  // 2. Local fallback demo accounts ONLY when no real staff have been synced yet
+  if (!hasRealStaff && (pin === '0000' || pin === '9999')) {
     const isManager = pin === '9999';
     const demoSession: CashierSession = {
       user_id: isManager
@@ -39,8 +59,8 @@ async function authenticateCashier(pin: string): Promise<CashierSession | null> 
       full_name: isManager ? 'المدير (Owner)' : 'الكاشير التجريبي',
       role: isManager ? 'owner' : 'cashier',
       pin_hash: pinHash,
-      device_id: 'POS-01',
-      device_prefix: 'P1',
+      device_id: deviceId,
+      device_prefix: devicePrefix,
       shift_id: null,
     };
     try {
@@ -61,6 +81,54 @@ export default function LoginScreen() {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [devices, setDevices] = useState<SyncedDevice[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(
+    () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_device_id') || 'POS-01' : 'POS-01')
+  );
+  const [devicePassword, setDevicePassword] = useState('');
+  const [deviceUnlocked, setDeviceUnlocked] = useState<boolean>(true);
+
+  useEffect(() => {
+    db.metadata
+      .get('pos_devices')
+      .then((meta) => {
+        const list = Array.isArray(meta?.value) ? (meta.value as SyncedDevice[]) : [];
+        setDevices(list);
+        if (list.length > 0) {
+          const active = list.find((d) => d.id === selectedDeviceId) || list[0];
+          setSelectedDeviceId(active.id);
+          localStorage.setItem('simora_pos_device_id', active.id);
+          localStorage.setItem('simora_pos_device_prefix', active.prefix);
+          if (active.device_pin_hash) {
+            const unlocked = localStorage.getItem(`simora_pos_device_unlocked_${active.id}`) === active.device_pin_hash;
+            setDeviceUnlocked(unlocked);
+          } else {
+            setDeviceUnlocked(true);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [selectedDeviceId]);
+
+  const activeDevice = devices.find((d) => d.id === selectedDeviceId);
+  const activePrefix = activeDevice?.prefix || (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_device_prefix') || 'P1' : 'P1');
+
+  async function handleUnlockDevice(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!activeDevice?.device_pin_hash) {
+      setDeviceUnlocked(true);
+      return;
+    }
+    const h = await hashPin(devicePassword);
+    if (h === activeDevice.device_pin_hash) {
+      localStorage.setItem(`simora_pos_device_unlocked_${activeDevice.id}`, h);
+      setDeviceUnlocked(true);
+      setDevicePassword('');
+    } else {
+      setError('كلمة مرور الجهاز غير صحيحة');
+    }
+  }
 
   const handleKey = useCallback(
     async (key: string) => {
@@ -79,7 +147,7 @@ export default function LoginScreen() {
         }
         setLoading(true);
         try {
-          const session = await authenticateCashier(pin);
+          const session = await authenticateCashier(pin, selectedDeviceId, activePrefix);
           if (session) {
             setSession(session);
           } else {
@@ -96,10 +164,11 @@ export default function LoginScreen() {
         setPin((p) => p + key);
       }
     },
-    [pin, loading, setSession]
+    [pin, loading, setSession, selectedDeviceId, activePrefix]
   );
 
   useEffect(() => {
+    if (!deviceUnlocked) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key >= '0' && e.key <= '9') {
@@ -174,9 +243,61 @@ export default function LoginScreen() {
         >
           SIMORA POS
         </div>
-        <div style={{ color: '#888', fontSize: '0.75rem', marginBottom: '32px' }}>
-          أدخل الرقم السري للدخول
+        <div style={{ color: '#888', fontSize: '0.75rem', marginBottom: '16px' }}>
+          {deviceUnlocked ? 'أدخل الرقم السري للدخول' : 'الجهاز مقفل — أدخل كلمة مرور الجهاز'}
         </div>
+
+        {devices.length > 0 && (
+          <div style={{ marginBottom: '16px' }}>
+            <select
+              value={selectedDeviceId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedDeviceId(nextId);
+                localStorage.setItem('simora_pos_device_id', nextId);
+                const dev = devices.find((d) => d.id === nextId);
+                if (dev) localStorage.setItem('simora_pos_device_prefix', dev.prefix);
+              }}
+              style={{
+                width: '100%', padding: '8px', background: '#1a1a1a',
+                border: '1px solid #3a3a3a', color: '#c9a96e', fontSize: '0.8rem', borderRadius: '2px',
+              }}
+            >
+              {devices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.id})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {!deviceUnlocked ? (
+          <form onSubmit={handleUnlockDevice} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <input
+              type="password"
+              value={devicePassword}
+              onChange={(e) => setDevicePassword(e.target.value)}
+              placeholder="كلمة مرور الجهاز..."
+              autoFocus
+              style={{
+                width: '100%', padding: '10px', background: '#1a1a1a',
+                border: '1px solid #3a3a3a', color: '#fff', textAlign: 'center', boxSizing: 'border-box',
+              }}
+            />
+            {error && <div style={{ color: '#ef4444', fontSize: '0.75rem' }}>{error}</div>}
+            <button
+              type="submit"
+              style={{
+                width: '100%', padding: '12px', background: '#c9a96e', border: 'none',
+                color: '#1a1a1a', fontWeight: 700, cursor: 'pointer', borderRadius: '2px',
+              }}
+            >
+              🔓 فتح الجهاز
+            </button>
+          </form>
+        ) : (
+          <>
 
         <div style={{ marginBottom: '24px', height: '20px' }}>
           {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
@@ -226,6 +347,8 @@ export default function LoginScreen() {
         <div style={{ color: '#888', fontSize: '0.7rem' }}>
           كاشير: 0000 · مدير: 9999
         </div>
+          </>
+        )}
       </div>
     </div>
   );

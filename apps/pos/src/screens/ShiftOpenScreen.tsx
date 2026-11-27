@@ -24,6 +24,7 @@ export default function ShiftOpenScreen() {
         id: crypto.randomUUID(),
         device_id: cashier?.device_id ?? 'POS-01',
         cashier_id: cashier?.user_id ?? 'unknown',
+        cashier_name: cashier?.full_name ?? '',
         opening_cash: cash,
         status: 'open',
         opened_at: new Date().toISOString(),
