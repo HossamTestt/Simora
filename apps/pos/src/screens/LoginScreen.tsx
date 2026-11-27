@@ -20,11 +20,6 @@ interface SyncedDevice {
   device_pin_hash?: string | null;
 }
 
-const DEMO_USER_IDS = new Set([
-  '00000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000099',
-]);
-
 async function authenticateCashier(
   pin: string,
   deviceId: string,
@@ -33,10 +28,8 @@ async function authenticateCashier(
   const pinHash = await hashPin(pin);
 
   // 1. Check local Dexie cache (synced from pos_staff or prior login)
-  let hasRealStaff = false;
   try {
     const allStaff = await db.cashier_sessions.toArray();
-    hasRealStaff = allStaff.some((s) => !DEMO_USER_IDS.has(s.user_id));
     const matched = allStaff.find((s) => s.pin_hash === pinHash);
     if (matched) {
       return {
@@ -49,28 +42,8 @@ async function authenticateCashier(
     // Fallback if DB not ready
   }
 
-  // 2. Local fallback demo accounts ONLY when no real staff have been synced yet
-  if (!hasRealStaff && (pin === '0000' || pin === '9999')) {
-    const isManager = pin === '9999';
-    const demoSession: CashierSession = {
-      user_id: isManager
-        ? '00000000-0000-0000-0000-000000000099'
-        : '00000000-0000-0000-0000-000000000001',
-      full_name: isManager ? 'المدير (Owner)' : 'الكاشير التجريبي',
-      role: isManager ? 'owner' : 'cashier',
-      pin_hash: pinHash,
-      device_id: deviceId,
-      device_prefix: devicePrefix,
-      shift_id: null,
-    };
-    try {
-      await db.cashier_sessions.put(demoSession);
-    } catch {
-      // Ignore
-    }
-    return demoSession;
-  }
-
+  // No real staff matched or synced yet — reject
+  // Demo PINs removed for production security
   return null;
 }
 
@@ -345,7 +318,7 @@ export default function LoginScreen() {
         </div>
 
         <div style={{ color: '#888', fontSize: '0.7rem' }}>
-          كاشير: 0000 · مدير: 9999
+          أدخل الرقم السري المخصص لك من إدارة المتجر
         </div>
           </>
         )}

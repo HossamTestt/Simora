@@ -42,9 +42,17 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
       ? lastSyncMeta.value
       : null;
 
-  const { data, error } = await supabase.rpc('pos_catalog_snapshot', {
-    p_since: since,
-  });
+  // Resolve tenant_id from activation state (Phase 9+)
+  const activationMeta = await db.metadata.get('activation_state');
+  const activationState = activationMeta?.value as { tenant_id?: string } | undefined;
+  const tenantId: string | null = activationState?.tenant_id
+    ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null)
+    ?? null;
+
+  const rpcArgs: Record<string, unknown> = { p_since: since };
+  if (tenantId) rpcArgs.p_tenant_id = tenantId;
+
+  const { data, error } = await supabase.rpc('pos_catalog_snapshot', rpcArgs);
 
   if (error) {
     throw new Error(`Catalog sync failed: ${error.message}`);

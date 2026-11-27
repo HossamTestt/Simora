@@ -54,9 +54,17 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
       payload: item.payload,
     }));
 
-    const { data, error } = await supabase.rpc('pos_sync', {
-      p_batch: batch,
-    });
+    // Resolve tenant_id from activation state (Phase 9+)
+    const activationMeta = await db.metadata.get('activation_state');
+    const activationState = activationMeta?.value as { tenant_id?: string } | undefined;
+    const tenantId: string | null = activationState?.tenant_id
+      ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null)
+      ?? null;
+
+    const rpcArgs: Record<string, unknown> = { p_batch: batch };
+    if (tenantId) rpcArgs.p_tenant_id = tenantId;
+
+    const { data, error } = await supabase.rpc('pos_sync', rpcArgs);
 
     if (error) {
       // Network or RPC-level failure: apply backoff to all items in batch
