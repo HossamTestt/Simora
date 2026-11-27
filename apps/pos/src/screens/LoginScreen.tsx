@@ -1,9 +1,11 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState } from 'react';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useSessionStore } from '../stores/sessionStore';
-import type { CashierSession } from '../types/pos';
+import { syncCatalog } from '../lib/sync/catalogSync';
 import db from '../lib/db/schema';
+import type { CashierSession } from '../types/pos';
 
-// Simple SHA-256 via SubtleCrypto — works offline in browsers
+// Helper: SHA-256 via SubtleCrypto
 export async function hashPin(pin: string): Promise<string> {
   const salt = 'simora-pos-v1';
   const data = new TextEncoder().encode(salt + pin);
@@ -13,149 +15,132 @@ export async function hashPin(pin: string): Promise<string> {
     .join('');
 }
 
-interface SyncedDevice {
-  id: string;
-  name: string;
-  prefix: string;
-  device_pin_hash?: string | null;
+interface Props {
+  onLoginSuccess: () => void;
 }
 
-async function authenticateCashier(
-  pin: string,
-  deviceId: string,
-  devicePrefix: string
-): Promise<CashierSession | null> {
-  const pinHash = await hashPin(pin);
-
-  // 1. Check local Dexie cache (synced from pos_staff or prior login)
-  try {
-    const allStaff = await db.cashier_sessions.toArray();
-    const matched = allStaff.find((s) => s.pin_hash === pinHash);
-    if (matched) {
-      return {
-        ...matched,
-        device_id: deviceId,
-        device_prefix: devicePrefix,
-      };
-    }
-  } catch {
-    // Fallback if DB not ready
-  }
-
-  // No real staff matched or synced yet — reject
-  // Demo PINs removed for production security
-  return null;
-}
-
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '↵'];
-
-export default function LoginScreen() {
+export default function LoginScreen({ onLoginSuccess }: Props) {
   const { setSession } = useSessionStore();
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [devices, setDevices] = useState<SyncedDevice[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(
-    () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_device_id') || 'POS-01' : 'POS-01')
-  );
-  const [devicePassword, setDevicePassword] = useState('');
-  const [deviceUnlocked, setDeviceUnlocked] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState<string>('');
 
-  useEffect(() => {
-    db.metadata
-      .get('pos_devices')
-      .then((meta) => {
-        const list = Array.isArray(meta?.value) ? (meta.value as SyncedDevice[]) : [];
-        setDevices(list);
-        if (list.length > 0) {
-          const active = list.find((d) => d.id === selectedDeviceId) || list[0];
-          setSelectedDeviceId(active.id);
-          localStorage.setItem('simora_pos_device_id', active.id);
-          localStorage.setItem('simora_pos_device_prefix', active.prefix);
-          if (active.device_pin_hash) {
-            const unlocked = localStorage.getItem(`simora_pos_device_unlocked_${active.id}`) === active.device_pin_hash;
-            setDeviceUnlocked(unlocked);
-          } else {
-            setDeviceUnlocked(true);
-          }
-        }
-      })
-      .catch(() => {});
-  }, [selectedDeviceId]);
-
-  const activeDevice = devices.find((d) => d.id === selectedDeviceId);
-  const activePrefix = activeDevice?.prefix || (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_device_prefix') || 'P1' : 'P1');
-
-  async function handleUnlockDevice(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!activeDevice?.device_pin_hash) {
-      setDeviceUnlocked(true);
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور');
       return;
     }
-    const h = await hashPin(devicePassword);
-    if (h === activeDevice.device_pin_hash) {
-      localStorage.setItem(`simora_pos_device_unlocked_${activeDevice.id}`, h);
-      setDeviceUnlocked(true);
-      setDevicePassword('');
-    } else {
-      setError('كلمة مرور الجهاز غير صحيحة');
+
+    if (!isSupabaseConfigured) {
+      setError('لم يتم إعداد الاتصال بالخادم الرئيسي — يرجى التأكد من اتصال الإنترنت');
+      return;
+    }
+
+    setLoading(true);
+    setLoadingStatus('جارٍ التحقق من بيانات الدخول...');
+
+    try {
+      // 1. Authenticate with Supabase Auth (Dashboard Credentials)
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+
+      if (authError || !authData.user) {
+        throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة');
+      }
+
+      setLoadingStatus('تم التحقق بنجاح! جارٍ تحميل بيانات الفرع والمخزون...');
+
+      // 2. Fetch the user's tenant from tenant_members
+      const { data: membership, error: memError } = await supabase
+        .from('tenant_members')
+        .select('tenant_id, role, permissions, tenants(id, name, slug)')
+        .eq('user_id', authData.user.id)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (memError || !membership) {
+        // Fallback: Check if there is an active tenant in metadata/localStorage
+        const storedTenantId = typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null;
+        if (!storedTenantId) {
+          throw new Error('هذا الحساب غير مربوط بأي متجر أو فرع مصرح به');
+        }
+      }
+
+      const tenantId = membership?.tenant_id || (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : '') || '';
+      const tenantData = membership?.tenants as unknown as { id: string; name: string; slug: string } | undefined;
+      const tenantName = tenantData?.name || 'SIMORA';
+      const tenantSlug = tenantData?.slug || 'simora';
+
+      // 3. Persist activation and tenant metadata in Dexie and localStorage
+      const activeDeviceId = (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
+      const activePrefix = (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
+
+      if (tenantId) {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('simora_pos_tenant_id', tenantId);
+        }
+        await db.metadata.put({
+          key: 'activation_state',
+          value: {
+            tenant_id: tenantId,
+            device_id: activeDeviceId,
+            tenant_name: tenantName,
+            tenant_slug: tenantSlug,
+            user_id: authData.user.id,
+            email: authData.user.email,
+            activated_at: new Date().toISOString(),
+          },
+        });
+      }
+
+      // 4. Force full catalog sync from Supabase using this tenant_id
+      setLoadingStatus('جارٍ مزامنة المنتجات والمخزون للفرع...');
+      try {
+        await syncCatalog(true);
+      } catch (syncErr) {
+        console.warn('[LoginScreen] Catalog sync warning:', syncErr);
+      }
+
+      // 5. Establish Cashier Session
+      const fullName = (authData.user.user_metadata?.full_name as string) || authData.user.email || 'الكاشير';
+      const userRole = (membership?.role as string) || 'owner';
+
+      const session: CashierSession = {
+        user_id: authData.user.id,
+        full_name: fullName,
+        role: userRole as 'owner' | 'admin' | 'cashier',
+        pin_hash: '',
+        permissions: (membership?.permissions as Record<string, boolean>) || {
+          pos_sell: true,
+          pos_return: true,
+          pos_discount_unlimited: true,
+        },
+        device_id: activeDeviceId,
+        device_prefix: activePrefix,
+        shift_id: null,
+      };
+
+      // Cache session in Dexie cashier_sessions for offline access
+      await db.cashier_sessions.put(session);
+
+      setSession(session);
+      onLoginSuccess();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول';
+      setError(msg);
+    } finally {
+      setLoading(false);
+      setLoadingStatus('');
     }
   }
-
-  const handleKey = useCallback(
-    async (key: string) => {
-      if (loading) return;
-      setError(null);
-
-      if (key === '⌫') {
-        setPin((p) => p.slice(0, -1));
-        return;
-      }
-
-      if (key === '↵') {
-        if (pin.length < 4) {
-          setError('الرقم السري 4 أرقام على الأقل');
-          return;
-        }
-        setLoading(true);
-        try {
-          const session = await authenticateCashier(pin, selectedDeviceId, activePrefix);
-          if (session) {
-            setSession(session);
-          } else {
-            setError('رقم سري خاطئ — Wrong PIN');
-            setPin('');
-          }
-        } finally {
-          setLoading(false);
-        }
-        return;
-      }
-
-      if (pin.length < 8) {
-        setPin((p) => p + key);
-      }
-    },
-    [pin, loading, setSession, selectedDeviceId, activePrefix]
-  );
-
-  useEffect(() => {
-    if (!deviceUnlocked) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
-      if (e.key >= '0' && e.key <= '9') {
-        handleKey(e.key);
-      } else if (e.key === 'Backspace') {
-        handleKey('⌫');
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        handleKey('↵');
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleKey]);
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -163,165 +148,113 @@ export default function LoginScreen() {
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: '100vh',
-    background: '#1a1a1a',
+    background: '#141414',
     color: '#f5f5f5',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     direction: 'rtl',
   };
 
   const cardStyle: React.CSSProperties = {
-    background: '#242424',
-    border: '1px solid #3a3a3a',
-    borderRadius: '4px',
-    padding: '40px 32px',
-    width: '320px',
+    background: '#1f1f1f',
+    border: '1px solid #333333',
+    borderRadius: '6px',
+    padding: '40px 36px',
+    width: '380px',
+    boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
     textAlign: 'center',
   };
 
-  const dotStyle = (filled: boolean): React.CSSProperties => ({
-    width: '14px',
-    height: '14px',
-    borderRadius: '50%',
-    background: filled ? '#c9a96e' : '#3a3a3a',
-    border: '1px solid #c9a96e',
-    display: 'inline-block',
-    margin: '0 4px',
-    transition: 'background 0.15s',
-  });
-
-  const keyStyle: React.CSSProperties = {
-    width: '72px',
-    height: '56px',
-    background: '#2e2e2e',
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '12px 14px',
+    background: '#141414',
     border: '1px solid #3a3a3a',
+    borderRadius: '4px',
     color: '#f5f5f5',
-    fontSize: '1.25rem',
-    fontWeight: 600,
-    cursor: 'pointer',
-    transition: 'background 0.1s',
-    borderRadius: '2px',
+    fontSize: '0.95rem',
+    boxSizing: 'border-box',
+    outline: 'none',
+    transition: 'border-color 0.2s',
+  };
+
+  const buttonStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '14px',
+    background: loading ? '#6b5832' : '#c9a96e',
+    color: '#141414',
+    border: 'none',
+    borderRadius: '4px',
+    fontSize: '1rem',
+    fontWeight: 700,
+    cursor: loading ? 'not-allowed' : 'pointer',
+    marginTop: '10px',
+    transition: 'background 0.2s',
   };
 
   return (
     <div style={containerStyle}>
       <div style={cardStyle}>
-        <div
-          style={{
-            color: '#c9a96e',
-            fontSize: '1.5rem',
-            fontWeight: 700,
-            letterSpacing: '0.2em',
-            marginBottom: '8px',
-          }}
-        >
+        <div style={{ color: '#c9a96e', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
           SIMORA POS
         </div>
-        <div style={{ color: '#888', fontSize: '0.75rem', marginBottom: '16px' }}>
-          {deviceUnlocked ? 'أدخل الرقم السري للدخول' : 'الجهاز مقفل — أدخل كلمة مرور الجهاز'}
-        </div>
-
-        {devices.length > 0 && (
-          <div style={{ marginBottom: '16px' }}>
-            <select
-              value={selectedDeviceId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setSelectedDeviceId(nextId);
-                localStorage.setItem('simora_pos_device_id', nextId);
-                const dev = devices.find((d) => d.id === nextId);
-                if (dev) localStorage.setItem('simora_pos_device_prefix', dev.prefix);
-              }}
-              style={{
-                width: '100%', padding: '8px', background: '#1a1a1a',
-                border: '1px solid #3a3a3a', color: '#c9a96e', fontSize: '0.8rem', borderRadius: '2px',
-              }}
-            >
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({d.id})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {!deviceUnlocked ? (
-          <form onSubmit={handleUnlockDevice} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <input
-              type="password"
-              value={devicePassword}
-              onChange={(e) => setDevicePassword(e.target.value)}
-              placeholder="كلمة مرور الجهاز..."
-              autoFocus
-              style={{
-                width: '100%', padding: '10px', background: '#1a1a1a',
-                border: '1px solid #3a3a3a', color: '#fff', textAlign: 'center', boxSizing: 'border-box',
-              }}
-            />
-            {error && <div style={{ color: '#ef4444', fontSize: '0.75rem' }}>{error}</div>}
-            <button
-              type="submit"
-              style={{
-                width: '100%', padding: '12px', background: '#c9a96e', border: 'none',
-                color: '#1a1a1a', fontWeight: 700, cursor: 'pointer', borderRadius: '2px',
-              }}
-            >
-              🔓 فتح الجهاز
-            </button>
-          </form>
-        ) : (
-          <>
-
-        <div style={{ marginBottom: '24px', height: '20px' }}>
-          {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
-            <span key={i} style={dotStyle(i < pin.length)} />
-          ))}
+        <div style={{ color: '#888', fontSize: '0.85rem', marginBottom: '28px' }}>
+          تسجيل الدخول بالنظام الموحد
         </div>
 
         {error && (
-          <div
-            style={{
-              color: '#ef4444',
-              fontSize: '0.75rem',
-              marginBottom: '16px',
-              minHeight: '20px',
-            }}
-          >
+          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '18px', textAlign: 'right' }}>
             {error}
           </div>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: '8px',
-            marginBottom: '24px',
-          }}
-        >
-          {KEYS.map((key) => (
-            <button
-              key={key}
-              onClick={() => handleKey(key)}
-              disabled={loading}
-              style={{
-                ...keyStyle,
-                background:
-                  key === '↵' ? '#c9a96e' : key === '⌫' ? '#3a3a3a' : '#2e2e2e',
-                color: key === '↵' ? '#1a1a1a' : '#f5f5f5',
-                opacity: loading ? 0.5 : 1,
-              }}
-            >
-              {loading && key === '↵' ? '...' : key}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ color: '#888', fontSize: '0.7rem' }}>
-          أدخل الرقم السري المخصص لك من إدارة المتجر
-        </div>
-          </>
+        {loadingStatus && (
+          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '18px', textAlign: 'center' }}>
+            ⏳ {loadingStatus}
+          </div>
         )}
+
+        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'right' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+              البريد الإلكتروني (المسجل باللوحة)
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="مثال: tagamoa@simora.shop"
+              disabled={loading}
+              required
+              autoFocus
+              dir="ltr"
+              style={inputStyle}
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+              كلمة المرور
+            </label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••••••"
+              disabled={loading}
+              required
+              dir="ltr"
+              style={inputStyle}
+            />
+          </div>
+
+          <button type="submit" disabled={loading} style={buttonStyle}>
+            {loading ? 'جارٍ تسجيل الدخول والمزامنة...' : 'دخول إلى نقطة البيع'}
+          </button>
+        </form>
+
+        <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #2a2a2a', color: '#666', fontSize: '0.75rem', lineHeight: 1.6 }}>
+          سجّل دخولك بحساب الفرع أو الكاشير المعتمد في الـ Dashboard لتحميل الكتالوج والمخزون مباشرة.
+        </div>
       </div>
     </div>
   );
