@@ -9,6 +9,7 @@ interface DiscountOverrideModalProps {
   currentDiscount: number;
   cashierRole: string;
   cashierId: string;
+  hasUnlimitedDiscount?: boolean;
   onApply: (discountAmount: number) => void;
   onClose: () => void;
 }
@@ -18,6 +19,7 @@ export default function DiscountOverrideModal({
   currentDiscount,
   cashierRole,
   cashierId,
+  hasUnlimitedDiscount,
   onApply,
   onClose,
 }: DiscountOverrideModalProps) {
@@ -37,7 +39,10 @@ export default function DiscountOverrideModal({
       : Math.min(subtotal, numericVal);
   const discountPct = subtotal > 0 ? (computedDiscount / subtotal) * 100 : 0;
 
-  const isPrivileged = ['owner', 'admin', 'manager', 'branch_manager'].includes(cashierRole);
+  const isPrivileged =
+    hasUnlimitedDiscount !== undefined
+      ? hasUnlimitedDiscount
+      : ['owner', 'admin', 'manager', 'branch_manager'].includes(cashierRole);
   const needsOverride = !isPrivileged && discountPct > CASHIER_MAX_DISCOUNT_PCT;
 
   async function verifyManagerPin(pin: string): Promise<boolean> {
@@ -48,7 +53,11 @@ export default function DiscountOverrideModal({
         .where('pin_hash')
         .equals(pinHash)
         .first();
-      if (match && ['owner', 'admin', 'manager', 'branch_manager'].includes(match.role)) {
+      if (
+        match &&
+        (match.permissions?.pos_discount_unlimited === true ||
+          ['owner', 'admin', 'manager', 'branch_manager'].includes(match.role))
+      ) {
         return true;
       }
     } catch {

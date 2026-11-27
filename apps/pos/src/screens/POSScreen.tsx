@@ -250,6 +250,12 @@ function PaymentModal({
 export default function POSScreen() {
   const { items, addItem, removeItem, updateQty, setDiscount, clearCart, computedTotals } = useCartStore();
   const { cashier, shift, clearSession } = useSessionStore();
+
+  // ─── Permission helpers ───────────────────────────────────────────────────
+  const canReturn = cashier?.permissions?.pos_return !== false; // default allow if perm not set
+  const canDiscount = cashier?.permissions?.pos_sell !== false; // selling includes discount access
+  const hasUnlimitedDiscount = cashier?.role === 'owner' || cashier?.role === 'admin'
+    || cashier?.permissions?.pos_discount_unlimited === true;
   const [variants, setVariants] = useState<Variant[]>([]);
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
@@ -654,11 +660,11 @@ export default function POSScreen() {
           </button>
           <button
             onClick={() => setShowDiscountModal(true)}
-            disabled={items.length === 0}
+            disabled={items.length === 0 || !canDiscount}
             style={{
               flex: 1, padding: '14px 8px', background: '#2e2e2e',
-              border: '1px solid #c9a96e', color: items.length > 0 ? '#c9a96e' : '#666',
-              cursor: items.length > 0 ? 'pointer' : 'not-allowed',
+              border: '1px solid #c9a96e', color: (items.length > 0 && canDiscount) ? '#c9a96e' : '#666',
+              cursor: (items.length > 0 && canDiscount) ? 'pointer' : 'not-allowed',
               fontWeight: 700, fontSize: '0.85rem', borderRadius: '2px',
             }}
           >
@@ -675,6 +681,7 @@ export default function POSScreen() {
           >
             مسح السلة
           </button>
+          {canReturn && (
           <button
             onClick={() => setShowReturnModal(true)}
             style={{
@@ -684,6 +691,7 @@ export default function POSScreen() {
           >
             ↺ مرتجع
           </button>
+          )}
           {lastReceipt && (
             <button
               onClick={() => setActiveReceipt({ ...lastReceipt, isCopy: true })}
@@ -734,6 +742,7 @@ export default function POSScreen() {
           currentDiscount={totals.discount_total}
           cashierRole={cashier.role}
           cashierId={cashier.user_id}
+          hasUnlimitedDiscount={hasUnlimitedDiscount}
           onApply={(amt) => {
             setDiscount(amt);
             setShowDiscountModal(false);
