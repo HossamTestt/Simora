@@ -4,8 +4,11 @@ import { createServerClient } from "@supabase/ssr";
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Only protect /admin routes, excluding login and static assets
-  if (!pathname.startsWith("/admin") || pathname.startsWith("/admin/login")) {
+  // Protect /admin and /platform routes, excluding login and static assets
+  if (
+    (!pathname.startsWith("/admin") && !pathname.startsWith("/platform")) ||
+    pathname.startsWith("/admin/login")
+  ) {
     return NextResponse.next();
   }
 
@@ -56,6 +59,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/platform/:path*"],
 };
 

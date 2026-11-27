@@ -9,6 +9,8 @@ import {
   updatePosStaffAction,
   deletePosStaffAction,
   updateWebStaffPermissionsAction,
+  createLicenseAction,
+  revokeLicenseAction,
 } from "./actions";
 import {
   PERMISSION_DEFINITIONS,
@@ -61,20 +63,38 @@ interface ShiftRow {
   closed_at: string | null;
 }
 
+interface LicenseRow {
+  id: string;
+  activation_code: string;
+  device_id: string | null;
+  device_name: string;
+  device_prefix: string;
+  status: string;
+  last_validated_at: string | null;
+}
+
 export default function DevicesManager({
   currentRole,
   devices,
   webStaff,
   posStaff,
   shifts,
+  licenses = [],
 }: {
   currentRole: StaffRole;
   devices: DeviceRow[];
   webStaff: WebStaffRow[];
   posStaff: PosStaffRow[];
   shifts: ShiftRow[];
+  licenses?: LicenseRow[];
 }) {
   const isOwner = currentRole === "owner";
+
+  // License / Activation Code state
+  const [licDeviceName, setLicDeviceName] = useState("");
+  const [licPrefix, setLicPrefix] = useState("P1");
+  const [licLoading, setLicLoading] = useState(false);
+  const [licMsg, setLicMsg] = useState<{ text: string; error?: boolean } | null>(null);
 
   // Device form state
   const [id, setId] = useState("");
@@ -845,6 +865,137 @@ export default function DevicesManager({
                     </tr>
                   );
                 })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {/* Section 7: Universal POS Activation Codes & Licenses */}
+      <div className="bg-white border border-line p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-semibold text-base">أكواد تفعيل وتراخيص الكاشير (Universal POS Activation)</h2>
+            <p className="text-xs text-muted">
+              أنشئ كود تفعيل لتسجيل أي جهاز جديد عند تثبيت برنامج SIMORA POS.exe
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setLicLoading(true);
+            setLicMsg(null);
+            try {
+              const res = await createLicenseAction({
+                device_name: licDeviceName,
+                device_prefix: licPrefix,
+              });
+              setLicMsg({ text: `✅ كود التفعيل الجديد: ${res.activation_code}` });
+              setLicDeviceName("");
+            } catch (err) {
+              setLicMsg({ text: err instanceof Error ? err.message : "خطأ", error: true });
+            } finally {
+              setLicLoading(false);
+            }
+          }}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <div className="flex-1 min-w-[200px]">
+            <label className="block text-xs text-muted mb-1">اسم الجهاز / الفرع</label>
+            <input
+              value={licDeviceName}
+              onChange={(e) => setLicDeviceName(e.target.value)}
+              required
+              placeholder="مثال: كاشير فرع المعادي 1"
+              className="w-full border border-line px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="w-32">
+            <label className="block text-xs text-muted mb-1">بادئة الفواتير</label>
+            <input
+              value={licPrefix}
+              onChange={(e) => setLicPrefix(e.target.value)}
+              required
+              placeholder="P1"
+              className="w-full border border-line px-3 py-2 text-sm font-mono uppercase"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={licLoading}
+            className="px-4 py-2 bg-black text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+          >
+            {licLoading ? "جاري التوليد..." : "+ توليد كود تفعيل"}
+          </button>
+        </form>
+
+        {licMsg && (
+          <div
+            className={`p-3 text-sm border ${
+              licMsg.error
+                ? "bg-red-50 border-red-200 text-red-700"
+                : "bg-emerald-50 border-emerald-200 text-emerald-800"
+            }`}
+          >
+            {licMsg.text}
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-right border-t border-line">
+            <thead>
+              <tr className="text-muted border-b border-line">
+                <th className="px-3 py-2">كود التفعيل</th>
+                <th className="px-3 py-2">اسم الجهاز</th>
+                <th className="px-3 py-2">البادئة</th>
+                <th className="px-3 py-2">Device ID</th>
+                <th className="px-3 py-2">الحالة</th>
+                <th className="px-3 py-2">إجراء</th>
+              </tr>
+            </thead>
+            <tbody>
+              {licenses.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-3 py-4 text-center text-muted">
+                    لا توجد أكواد تفعيل مسجلة بعد
+                  </td>
+                </tr>
+              ) : (
+                licenses.map((lic) => (
+                  <tr key={lic.id} className="border-b border-line/50">
+                    <td className="px-3 py-2 font-mono font-semibold select-all">
+                      {lic.activation_code}
+                    </td>
+                    <td className="px-3 py-2">{lic.device_name}</td>
+                    <td className="px-3 py-2 font-mono">{lic.device_prefix}</td>
+                    <td className="px-3 py-2 font-mono">{lic.device_id || "—"}</td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                          lic.status === "active"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : lic.status === "unpaired"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-red-100 text-red-800"
+                        }`}
+                      >
+                        {lic.status}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      {lic.status !== "revoked" && (
+                        <button
+                          type="button"
+                          onClick={() => revokeLicenseAction(lic.id)}
+                          className="text-red-600 hover:underline cursor-pointer"
+                        >
+                          إلغاء الترخيص
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>

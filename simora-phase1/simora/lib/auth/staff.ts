@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getTenantContext, DEFAULT_TENANT_ID } from "@/lib/auth/tenant";
 
 export type StaffRole = "owner" | "admin" | "staff";
 
@@ -16,6 +17,10 @@ export interface StaffSession {
     email?: string;
   };
   profile: StaffProfile;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  isPlatformAdmin: boolean;
 }
 
 /**
@@ -23,32 +28,33 @@ export interface StaffSession {
  */
 export async function getStaffSession(): Promise<StaffSession | null> {
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
+    const ctx = await getTenantContext();
+    if (!ctx) {
       return null;
     }
 
-    const { data: profile, error: profileError } = await supabase
+    const supabase = await createClient();
+    const { data: profile } = await supabase
       .from("staff_profiles")
       .select("user_id, role, full_name, created_at")
-      .eq("user_id", user.id)
-      .single();
-
-    if (profileError || !profile) {
-      return null;
-    }
+      .eq("user_id", ctx.userId)
+      .maybeSingle();
 
     return {
       user: {
-        id: user.id,
-        email: user.email,
+        id: ctx.userId,
+        email: ctx.email,
       },
-      profile: profile as StaffProfile,
+      profile: {
+        user_id: ctx.userId,
+        role: ctx.role,
+        full_name: profile?.full_name ?? ctx.email ?? null,
+        created_at: profile?.created_at,
+      },
+      tenantId: ctx.tenantId || DEFAULT_TENANT_ID,
+      tenantName: ctx.tenantName || "SIMORA",
+      tenantSlug: ctx.tenantSlug || "simora",
+      isPlatformAdmin: ctx.isPlatformAdmin,
     };
   } catch {
     return null;

@@ -129,12 +129,34 @@ export default async function AdminDevicesPage() {
     shifts = [];
   }
 
+  let licenses: Array<{
+    id: string;
+    activation_code: string;
+    device_id: string | null;
+    device_name: string;
+    device_prefix: string;
+    status: string;
+    last_validated_at: string | null;
+  }> = [];
+  try {
+    const { data, error } = await supabase
+      .from("licenses")
+      .select("id, activation_code, device_id, device_name, device_prefix, status, last_validated_at")
+      .eq("tenant_id", session.tenantId)
+      .order("created_at", { ascending: false });
+    if (!error && data) {
+      licenses = data;
+    }
+  } catch {
+    licenses = [];
+  }
+
   return (
     <div className="space-y-6">
       <div className="pb-4 border-b border-line">
         <h1 className="text-2xl font-display tracking-wider">POS Devices, Staff & Shift Handover</h1>
         <p className="text-xs text-muted mt-1">
-          إدارة أجهزة الكاشير بكلمات المرور، إضافة الموظفين بأرقام الوردية، تعديل الصلاحيات، وسجل استلام وتسليم الورديات
+          إدارة أجهزة الكاشير بكلمات المرور، أكواد التفعيل، إضافة الموظفين بأرقام الوردية، تعديل الصلاحيات، وسجل استلام وتسليم الورديات
         </p>
       </div>
 
@@ -144,6 +166,7 @@ export default async function AdminDevicesPage() {
         webStaff={webStaff}
         posStaff={posStaff}
         shifts={shifts}
+        licenses={licenses}
       />
     </div>
   );

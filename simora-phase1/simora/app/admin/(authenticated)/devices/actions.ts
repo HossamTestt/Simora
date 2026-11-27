@@ -22,7 +22,7 @@ async function requireOwner() {
 }
 
 export async function createDeviceAction(formData: FormData) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const supabase = await createClient();
 
   const id = String(formData.get("id") || "").trim();
@@ -42,12 +42,17 @@ export async function createDeviceAction(formData: FormData) {
     name,
     prefix,
     is_active: true,
+    tenant_id: session.tenantId,
   };
   if (devicePassword) {
     payload.device_pin_hash = hashPinServer(devicePassword);
   }
 
-  const { error } = await supabase.from("devices").insert(payload);
+  let { error } = await supabase.from("devices").insert(payload);
+  if (error && error.message.includes("tenant_id")) {
+    delete payload.tenant_id;
+    ({ error } = await supabase.from("devices").insert(payload));
+  }
   if (error) {
     throw new Error(error.message);
   }
@@ -99,7 +104,7 @@ export async function createPosStaffAction(input: {
   pin: string;
   permissions: PermissionsMap;
 }) {
-  await requireOwner();
+  const session = await requireOwner();
   const supabase = await createClient();
 
   const fullName = input.full_name.trim();
@@ -115,13 +120,20 @@ export async function createPosStaffAction(input: {
     manage_staff: input.role === "owner",
   };
 
-  const { error } = await supabase.from("pos_staff").insert({
+  const payload: Record<string, unknown> = {
     full_name: fullName,
     role: input.role,
     pin_hash: hashPinServer(pin),
     permissions: mergedPermissions,
     is_active: true,
-  });
+    tenant_id: session.tenantId,
+  };
+
+  let { error } = await supabase.from("pos_staff").insert(payload);
+  if (error && error.message.includes("tenant_id")) {
+    delete payload.tenant_id;
+    ({ error } = await supabase.from("pos_staff").insert(payload));
+  }
 
   if (error) throw new Error(error.message);
   revalidatePath("/admin/devices");
@@ -199,6 +211,67 @@ export async function updateWebStaffPermissionsAction(input: {
       },
     })
     .eq("user_id", input.user_id);
+
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/devices");
+  return { success: true };
+}
+
+export async function createLicenseAction(input: {
+  device_name: string;
+  device_prefix: string;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const deviceName = input.device_name.trim() || "POS Terminal";
+  const prefix = (input.device_prefix.trim() || "P1").toUpperCase();
+
+  const { data: sub } = await supabase
+    .from("tenant_subscriptions")
+    .select("device_limit, status")
+    .eq("tenant_id", session.tenantId)
+    .maybeSingle();
+
+  if (sub) {
+    if (sub.status === "suspended" || sub.status === "cancelled") {
+      throw new Error("الاشتراك موقوف حالياً");
+    }
+    const { count } = await supabase
+      .from("licenses")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", session.tenantId)
+      .in("status", ["unpaired", "active"]);
+    if ((count ?? 0) >= sub.device_limit) {
+      throw new Error(`تم الوصول للحد الأقصى للأجهزة (${sub.device_limit}). قم بترقية الباقة أو إلغاء ترخيص قديم.`);
+    }
+  }
+
+  const bytes = crypto.randomBytes(6).toString("hex").toUpperCase();
+  const activation_code = `SIMORA-${bytes.slice(0, 4)}-${bytes.slice(4, 8)}-${bytes.slice(8, 12)}`;
+
+  const { error } = await supabase.from("licenses").insert({
+    tenant_id: session.tenantId,
+    activation_code,
+    device_name: deviceName,
+    device_prefix: prefix,
+    status: "unpaired",
+  });
+
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/devices");
+  return { success: true, activation_code };
+}
+
+export async function revokeLicenseAction(licenseId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("licenses")
+    .update({ status: "revoked" })
+    .eq("id", licenseId)
+    .eq("tenant_id", session.tenantId);
 
   if (error) throw new Error(error.message);
   revalidatePath("/admin/devices");

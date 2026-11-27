@@ -15,10 +15,11 @@ export default async function AuthenticatedAdminLayout({
   return (
     <div className="min-h-screen bg-sand/20 flex flex-col lg:flex-row text-black" dir={lang === "ar" ? "rtl" : "ltr"}>
       <AdminNav
-        brand={s.brand}
+        brand={session.tenantName || s.brand}
         userEmail={session.user.email}
         role={session.profile.role}
         fullName={session.profile.full_name}
+        isPlatformAdmin={session.isPlatformAdmin}
         modules={s.modules}
         lang={lang}
       />
