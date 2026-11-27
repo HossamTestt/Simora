@@ -30,16 +30,26 @@ export async function loginAction(prevState: { error?: string } | null, formData
       return { error: "Invalid email or password." };
     }
 
-    // Verify staff profile
-    const { data: profile } = await supabase
-      .from("staff_profiles")
+    // Verify staff or tenant membership (Phase 9 multi-tenant aware)
+    const { data: member } = await supabase
+      .from("tenant_members")
       .select("role")
       .eq("user_id", authData.user.id)
-      .single();
+      .eq("is_active", true)
+      .maybeSingle();
 
-    if (!profile) {
-      await supabase.auth.signOut();
-      return { error: "Access denied: this account does not have staff permissions." };
+    if (!member) {
+      // Fallback check on staff_profiles for legacy records
+      const { data: profile } = await supabase
+        .from("staff_profiles")
+        .select("role")
+        .eq("user_id", authData.user.id)
+        .maybeSingle();
+
+      if (!profile) {
+        await supabase.auth.signOut();
+        return { error: "Access denied: this account does not have staff permissions." };
+      }
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Authentication failed.";
