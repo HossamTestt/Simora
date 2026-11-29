@@ -1,0 +1,42 @@
+product_name_en,product_name_ar,category_slug,price,sale_price,cost_price,sku,barcode,size,color,stock
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-WHT-M,6221001001,M,أبيض,15
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-WHT-L,6221001002,L,أبيض,20
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-WHT-XL,6221001003,XL,أبيض,15
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-BLU-M,6221001004,M,أزرق فاتح,12
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-BLU-L,6221001005,L,أزرق فاتح,18
+Classic Oxford Shirt,قميص أكسفورد كلاسيك,men-shirts,550,490,280,OXFORD-BLU-XL,6221001006,XL,أزرق فاتح,10
+Casual Linen Shirt,قميص كتان كاجوال صيفي,men-shirts,620,,320,LINEN-SHT-BEI-M,6221001007,M,بيج,10
+Casual Linen Shirt,قميص كتان كاجوال صيفي,men-shirts,620,,320,LINEN-SHT-BEI-L,6221001008,L,بيج,15
+Casual Linen Shirt,قميص كتان كاجوال صيفي,men-shirts,620,,320,LINEN-SHT-BEI-XL,6221001009,XL,بيج,12
+Casual Linen Shirt,قميص كتان كاجوال صيفي,men-shirts,620,,320,LINEN-SHT-WHT-L,6221001010,L,أبيض,20
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-BLK-M,6221002001,M,أسود,25
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-BLK-L,6221002002,L,أسود,30
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-BLK-XL,6221002003,XL,أسود,20
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-NVY-M,6221002004,M,كحلي,20
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-NVY-L,6221002005,L,كحلي,25
+Pique Cotton Polo,تيشيرت بولو قطن بيكيه,men-polos,390,350,190,POLO-BUR-L,6221002006,L,نبيتي,15
+Heavyweight Oversized T-Shirt,تيشيرت أوفرسايز قطن ثقيل,men-tshirts,320,290,140,OVS-TSH-WHT-M,6221003001,M,أبيض,30
+Heavyweight Oversized T-Shirt,تيشيرت أوفرسايز قطن ثقيل,men-tshirts,320,290,140,OVS-TSH-WHT-L,6221003002,L,أبيض,40
+Heavyweight Oversized T-Shirt,تيشيرت أوفرسايز قطن ثقيل,men-tshirts,320,290,140,OVS-TSH-BLK-M,6221003003,M,أسود,35
+Heavyweight Oversized T-Shirt,تيشيرت أوفرسايز قطن ثقيل,men-tshirts,320,290,140,OVS-TSH-BLK-L,6221003004,L,أسود,45
+Heavyweight Oversized T-Shirt,تيشيرت أوفرسايز قطن ثقيل,men-tshirts,320,290,140,OVS-TSH-SGE-L,6221003005,L,زيتي فاتح,25
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-BEI-32,6221004001,32,بيج,15
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-BEI-34,6221004002,34,بيج,20
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-BEI-36,6221004003,36,بيج,15
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-NVY-32,6221004004,32,كحلي,18
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-NVY-34,6221004005,34,كحلي,22
+Slim Fit Chino Pants,بنطلون تشينو سليم فيت,men-pants,580,520,300,CHINO-OLV-34,6221004006,34,زيتي,15
+Comfort Stretch Denim Jeans,بنطلون جينز مريح استريتش,men-jeans,650,590,340,JEANS-BLU-32,6221005001,32,أزرق,20
+Comfort Stretch Denim Jeans,بنطلون جينز مريح استريتش,men-jeans,650,590,340,JEANS-BLU-34,6221005002,34,أزرق,25
+Comfort Stretch Denim Jeans,بنطلون جينز مريح استريتش,men-jeans,650,590,340,JEANS-BLU-36,6221005003,36,أزرق,18
+Comfort Stretch Denim Jeans,بنطلون جينز مريح استريتش,men-jeans,650,590,340,JEANS-BLK-32,6221005004,32,أسود,15
+Comfort Stretch Denim Jeans,بنطلون جينز مريح استريتش,men-jeans,650,590,340,JEANS-BLK-34,6221005005,34,أسود,20
+Cotton Cargo Pants,بنطلون كارغو قطن جيوب,men-pants,690,,360,CARGO-BLK-M,6221006001,M,أسود,15
+Cotton Cargo Pants,بنطلون كارغو قطن جيوب,men-pants,690,,360,CARGO-BLK-L,6221006002,L,أسود,20
+Cotton Cargo Pants,بنطلون كارغو قطن جيوب,men-pants,690,,360,CARGO-BEI-L,6221006003,L,بيج,18
+Tailored Fit Blazer,بليزر كاجوال قصة كلاسيك,men-suits,1450,1290,750,BLAZER-NVY-50,6221007001,50,كحلي,8
+Tailored Fit Blazer,بليزر كاجوال قصة كلاسيك,men-suits,1450,1290,750,BLAZER-NVY-52,6221007002,52,كحلي,10
+Tailored Fit Blazer,بليزر كاجوال قصة كلاسيك,men-suits,1450,1290,750,BLAZER-GRY-50,6221007003,50,رمادي,7
+Tailored Fit Blazer,بليزر كاجوال قصة كلاسيك,men-suits,1450,1290,750,BLAZER-GRY-52,6221007004,52,رمادي,9
+Zip-Up Fleece Hoodie,سويت شيرت هودي بسوستة,men-sweatshirts,540,480,260,HOODIE-GRY-L,6221008001,L,رمادي,20
+Zip-Up Fleece Hoodie,سويت شيرت هودي بسوستة,men-sweatshirts,540,480,260,HOODIE-BLK-L,6221008002,L,أسود,25
