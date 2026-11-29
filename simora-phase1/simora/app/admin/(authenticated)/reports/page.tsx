@@ -103,7 +103,14 @@ export default async function AdminReportsPage({ searchParams }: ReportsPageProp
           </p>
         </div>
 
-        <form method="GET" className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/reports/analytics"
+            className="h-9 px-4 bg-stone-900 text-gold border border-gold/40 hover:bg-black text-xs uppercase tracking-wider font-semibold flex items-center transition-colors shadow-sm"
+          >
+            📊 تحليلات الرواكد والمقاسات (Owner Analytics)
+          </Link>
+          <form method="GET" className="flex items-center gap-2 text-xs">
           <div>
             <input
               type="date"
@@ -128,6 +135,7 @@ export default async function AdminReportsPage({ searchParams }: ReportsPageProp
             Update
           </button>
         </form>
+        </div>
       </div>
 
       {/* Financial Statement P&L Waterfall Card */}
