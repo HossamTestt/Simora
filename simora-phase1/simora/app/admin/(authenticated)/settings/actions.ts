@@ -5,11 +5,16 @@ import { requireAdmin } from "@/lib/auth/staff";
 import { revalidatePath } from "next/cache";
 
 export async function updateStoreSettingsAction(formData: FormData) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const supabase = await createClient();
+  const tenantId = session.tenantId;
 
   // Extract fields
   const brandName = formData.get("brand_name")?.toString()?.trim() || "SIMORA";
+  const receiptHeader = formData.get("receipt_header")?.toString()?.trim() || "";
+  const receiptFooter = formData.get("receipt_footer")?.toString()?.trim() || "شكراً لتسوقكم معنا";
+  const returnPolicy = formData.get("return_policy")?.toString()?.trim() || "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة";
+  const paperWidth = parseInt(formData.get("paper_width")?.toString() || "80", 10) === 58 ? 58 : 80;
   const whatsappNumber = formData.get("whatsapp_number")?.toString()?.trim() || "";
   const stockPolicy = formData.get("stock_policy")?.toString() || "on_confirm";
   const lowStockThreshold = parseInt(formData.get("low_stock_threshold")?.toString() || "5", 10);
@@ -53,6 +58,10 @@ export async function updateStoreSettingsAction(formData: FormData) {
 
   const updates = [
     { key: "brand_name", value: JSON.stringify(brandName) },
+    { key: "receipt_header", value: JSON.stringify(receiptHeader) },
+    { key: "receipt_footer", value: JSON.stringify(receiptFooter) },
+    { key: "return_policy", value: JSON.stringify(returnPolicy) },
+    { key: "paper_width", value: paperWidth },
     { key: "whatsapp_number", value: JSON.stringify(whatsappNumber) },
     { key: "stock_policy", value: JSON.stringify(stockPolicy) },
     { key: "low_stock_threshold", value: JSON.stringify(lowStockThreshold) },
@@ -66,7 +75,10 @@ export async function updateStoreSettingsAction(formData: FormData) {
   for (const item of updates) {
     const { error } = await supabase
       .from("settings")
-      .upsert({ key: item.key, value: item.value }, { onConflict: "key" });
+      .upsert(
+        { tenant_id: tenantId, key: item.key, value: item.value },
+        { onConflict: "tenant_id,key" }
+      );
     if (error) {
       return { error: `Failed to update ${item.key}: ${error.message}` };
     }

@@ -3,10 +3,13 @@ import { requireAdmin } from "@/lib/auth/staff";
 import SettingsManager from "./SettingsManager";
 
 export default async function AdminSettingsPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
   const supabase = await createClient();
 
-  const { data: rows } = await supabase.from("settings").select("key, value");
+  const { data: rows } = await supabase
+    .from("settings")
+    .select("key, value")
+    .eq("tenant_id", session.tenantId);
 
   const map = new Map<string, any>();
   (rows || []).forEach((r) => {
@@ -26,12 +29,16 @@ export default async function AdminSettingsPage() {
       <div className="pb-4 border-b border-line">
         <h1 className="text-2xl font-display tracking-wider">Store & System Configuration</h1>
         <p className="text-xs text-muted mt-1">
-          Manage brand identity, enabled modules (Storefront, POS, Shipping, Promotions), payment gateways, and stock policies
+          Manage brand identity, thermal receipts, enabled modules (Storefront, POS, Shipping, Promotions), payment gateways, and stock policies
         </p>
       </div>
 
       <SettingsManager
-        brand={map.get("brand_name") || "SIMORA"}
+        brand={map.get("brand_name") || session.tenantName || "SIMORA"}
+        receiptHeader={map.get("receipt_header") || ""}
+        receiptFooter={map.get("receipt_footer") || "شكراً لتسوقكم معنا"}
+        returnPolicy={map.get("return_policy") || "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة"}
+        paperWidth={Number(map.get("paper_width") || 80)}
         whatsapp={map.get("whatsapp_number") || ""}
         stockPolicy={map.get("stock_policy") || "on_confirm"}
         lowStockThreshold={Number(map.get("low_stock_threshold") || 5)}

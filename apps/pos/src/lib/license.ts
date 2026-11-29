@@ -1,0 +1,123 @@
+import { supabase, isSupabaseConfigured } from './supabase';
+import db from './db/schema';
+
+export const OFFLINE_GRACE_DAYS = 14;
+
+export interface LicenseStatus {
+  isValid: boolean;
+  status: 'active' | 'suspended' | 'trial' | 'grace_expired' | 'unpaired' | 'unknown';
+  reason?: string;
+  daysRemaining?: number;
+  lastValidatedAt?: string;
+}
+
+/**
+ * Validates POS license and store subscription.
+ * 1. If online: calls validate_pos_license RPC and records last validation time.
+ * 2. If offline: calculates days elapsed since last successful validation.
+ *    If > 14 days, invalidates license to prevent infinite offline unauthorized usage.
+ */
+export async function validateLicense(): Promise<LicenseStatus> {
+  const activationMeta = await db.metadata.get('activation_state');
+  const activationState = activationMeta?.value as {
+    tenant_id?: string;
+    device_id?: string;
+    hardware_fingerprint?: string;
+    last_validated_at?: string;
+  } | undefined;
+
+  const tenantId = activationState?.tenant_id
+    ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null);
+  const deviceId = activationState?.device_id
+    ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_device_id') : null)
+    ?? 'POS-01';
+
+  if (!tenantId) {
+    return { isValid: false, status: 'unpaired', reason: 'لم يتم ربط الجهاز بمتجر' };
+  }
+
+  const lastValidationMeta = await db.metadata.get('license_last_validated');
+  const lastValidatedStr = (typeof lastValidationMeta?.value === 'string' ? lastValidationMeta.value : null)
+    ?? activationState?.last_validated_at
+    ?? null;
+
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+  // 1. ONLINE VALIDATION VIA SUPABASE RPC
+  if (isOnline && isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase.rpc('validate_pos_license', {
+        p_tenant_id: tenantId,
+        p_device_id: deviceId,
+        p_hardware_fingerprint: activationState?.hardware_fingerprint ?? null,
+      });
+
+      if (!error && data) {
+        const res = data as {
+          valid: boolean;
+          reason?: string;
+          tenant_status?: string;
+          subscription_status?: string;
+          server_time?: string;
+        };
+
+        if (res.valid) {
+          const nowIso = res.server_time ?? new Date().toISOString();
+          await db.metadata.put({ key: 'license_last_validated', value: nowIso });
+          await db.metadata.put({ key: 'license_status', value: 'active' });
+
+          return {
+            isValid: true,
+            status: 'active',
+            daysRemaining: OFFLINE_GRACE_DAYS,
+            lastValidatedAt: nowIso,
+          };
+        } else {
+          const statusReason = res.reason ?? 'suspended';
+          await db.metadata.put({ key: 'license_status', value: statusReason });
+          return {
+            isValid: false,
+            status: 'suspended',
+            reason: statusReason === 'tenant_suspended'
+              ? 'تم إيقاف حساب هذا المتجر من الإدارة. النظام في وضع القراءة فقط.'
+              : 'الاشتراك غير سارٍ. النظام في وضع القراءة فقط.',
+          };
+        }
+      }
+    } catch {
+      // Fall through to offline check if network/RPC fails
+    }
+  }
+
+  // 2. OFFLINE GRACE PERIOD CHECK
+  if (lastValidatedStr) {
+    const lastTime = new Date(lastValidatedStr).getTime();
+    const nowTime = Date.now();
+    const diffDays = (nowTime - lastTime) / (1000 * 60 * 60 * 24);
+
+    if (diffDays <= OFFLINE_GRACE_DAYS) {
+      const daysRemaining = Math.max(0, Math.ceil(OFFLINE_GRACE_DAYS - diffDays));
+      return {
+        isValid: true,
+        status: 'active',
+        daysRemaining,
+        lastValidatedAt: lastValidatedStr,
+      };
+    } else {
+      return {
+        isValid: false,
+        status: 'grace_expired',
+        reason: `انتهت مهلة العمل بدون اتصال بالإنترنت (${OFFLINE_GRACE_DAYS} يوماً). يرجى الاتصال بالإنترنت لتأكيد صلاحية الاشتراك.`,
+        daysRemaining: 0,
+        lastValidatedAt: lastValidatedStr,
+      };
+    }
+  }
+
+  // Default fallback if never validated online
+  return {
+    isValid: true,
+    status: 'trial',
+    daysRemaining: OFFLINE_GRACE_DAYS,
+  };
+}

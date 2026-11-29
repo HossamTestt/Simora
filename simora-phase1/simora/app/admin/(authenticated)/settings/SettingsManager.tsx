@@ -6,6 +6,10 @@ import type { EnabledModules } from "@/lib/settings";
 
 interface SettingsProps {
   brand: string;
+  receiptHeader?: string;
+  receiptFooter?: string;
+  returnPolicy?: string;
+  paperWidth?: number;
   whatsapp: string;
   stockPolicy: string;
   lowStockThreshold: number;
@@ -36,6 +40,10 @@ interface SettingsProps {
 
 export default function SettingsManager({
   brand,
+  receiptHeader = "",
+  receiptFooter = "شكراً لتسوقكم معنا",
+  returnPolicy = "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة",
+  paperWidth = 80,
   whatsapp,
   stockPolicy,
   lowStockThreshold,
@@ -185,6 +193,59 @@ export default function SettingsManager({
             <span className="text-[10px] text-muted mt-1 block">
               Centralized brand name — switches SIMORA ↔ J&O across all headers, titles, invoices, and emails
             </span>
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-wider text-muted mb-1 font-medium">
+              Receipt Header Note (ترويسة الفاتورة)
+            </label>
+            <input
+              type="text"
+              name="receipt_header"
+              defaultValue={receiptHeader}
+              placeholder="أهلاً بكم في فرعنا"
+              className="w-full h-10 px-3 border border-line text-sm focus:outline-none focus:border-black"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-wider text-muted mb-1 font-medium">
+              Receipt Footer Note (أسفل الفاتورة)
+            </label>
+            <input
+              type="text"
+              name="receipt_footer"
+              defaultValue={receiptFooter}
+              placeholder="شكراً لزيارتكم"
+              className="w-full h-10 px-3 border border-line text-sm focus:outline-none focus:border-black"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-wider text-muted mb-1 font-medium">
+              Return & Exchange Policy (سياسة الاستبدال)
+            </label>
+            <input
+              type="text"
+              name="return_policy"
+              defaultValue={returnPolicy}
+              placeholder="الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة"
+              className="w-full h-10 px-3 border border-line text-sm focus:outline-none focus:border-black"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-wider text-muted mb-1 font-medium">
+              Printer Paper Width (عرض ورق الطابعة)
+            </label>
+            <select
+              name="paper_width"
+              defaultValue={paperWidth}
+              className="w-full h-10 px-3 border border-line text-sm focus:outline-none focus:border-black bg-white"
+            >
+              <option value="80">80 mm (Standard Thermal)</option>
+              <option value="58">58 mm (Compact Thermal)</option>
+            </select>
           </div>
 
           <div>

@@ -8,6 +8,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { syncCatalog } from '../lib/sync/catalogSync';
 import { recordSaleOffline } from '../lib/sync/outbox';
 import { flushOutbox } from '../lib/sync/syncEngine';
+import { validateLicense, type LicenseStatus } from '../lib/license';
 import ShiftCloseScreen from './ShiftCloseScreen';
 import ReceiptView, { type ReceiptData } from '../components/receipt/ReceiptView';
 import ReturnExchangeModal from '../components/pos/ReturnExchangeModal';
@@ -270,6 +271,7 @@ export default function POSScreen() {
   const [lastSaleMsg, setLastSaleMsg] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
+  const [licenseInfo, setLicenseInfo] = useState<LicenseStatus>({ isValid: true, status: 'active' });
   const [brandSettings, setBrandSettings] = useState<BrandSettings>({
     brand_name: 'SIMORA',
     currency: 'EGP',
@@ -331,6 +333,14 @@ export default function POSScreen() {
   }, []);
 
   const refreshCatalogFromServer = useCallback(async (forceFull = false) => {
+    // Also validate license and store status
+    try {
+      const lic = await validateLicense();
+      setLicenseInfo(lic);
+    } catch {
+      // ignore
+    }
+
     if (!isSupabaseConfigured || !navigator.onLine) return;
     setCatalogLoading(true);
     setCatalogError(null);
@@ -350,6 +360,7 @@ export default function POSScreen() {
   }, [loadCatalogFromDexie]);
 
   useEffect(() => {
+    validateLicense().then(setLicenseInfo).catch(() => {});
     loadCatalogFromDexie().then(() => {
       if (isSupabaseConfigured && navigator.onLine) {
         refreshCatalogFromServer(false);
@@ -643,20 +654,29 @@ export default function POSScreen() {
         </div>
       )}
 
+      {/* License Suspension or Offline Grace Alert */}
+      {!licenseInfo.isValid && (
+        <div style={{ padding: '12px', background: '#3b1c1c', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.8rem', textAlign: 'center', borderRadius: '2px', lineHeight: 1.5 }}>
+          ⚠️ <strong>تنبيه النظام (وضع القراءة فقط):</strong>
+          <br />
+          {licenseInfo.reason || 'الاشتراك غير سارٍ. تم تعطيل عمليات البيع.'}
+        </div>
+      )}
+
       {/* Action buttons */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             onClick={() => setShowPayment(true)}
-            disabled={items.length === 0}
+            disabled={items.length === 0 || !licenseInfo.isValid}
             style={{
-              flex: 2, padding: '14px', background: items.length > 0 ? '#c9a96e' : '#3a3a3a',
-              border: 'none', color: items.length > 0 ? '#1a1a1a' : '#666',
-              cursor: items.length > 0 ? 'pointer' : 'not-allowed',
+              flex: 2, padding: '14px', background: (items.length > 0 && licenseInfo.isValid) ? '#c9a96e' : '#3a3a3a',
+              border: 'none', color: (items.length > 0 && licenseInfo.isValid) ? '#1a1a1a' : '#666',
+              cursor: (items.length > 0 && licenseInfo.isValid) ? 'pointer' : 'not-allowed',
               fontWeight: 700, fontSize: '1rem', borderRadius: '2px', letterSpacing: '0.05em',
             }}
           >
-            ✓ تحصيل الدفع
+            {!licenseInfo.isValid ? '⛔ البيع موقوف' : '✓ تحصيل الدفع'}
           </button>
           <button
             onClick={() => setShowDiscountModal(true)}
