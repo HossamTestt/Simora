@@ -3,6 +3,7 @@ import { useSessionStore } from '../../stores/sessionStore';
 import { Badge } from '../ui/Badge';
 import { flushOutbox, getPendingCount } from '../../lib/sync/syncEngine';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { getPOSText } from '../../lib/i18n';
 
 interface POSLayoutProps {
   left: React.ReactNode;
@@ -11,7 +12,8 @@ interface POSLayoutProps {
 }
 
 export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
-  const { cashier, shift, isOnline } = useSessionStore();
+  const { cashier, shift, isOnline, lang, toggleLang } = useSessionStore();
+  const t = getPOSText(lang);
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [schemaError, setSchemaError] = useState(false);
@@ -225,9 +227,25 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
           {shift && <Badge color="gold">Shift #{shift.id.slice(0, 8)}</Badge>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <button
+            type="button"
+            onClick={toggleLang}
+            style={{
+              background: '#2e2e2e',
+              border: '1px solid #3a3a3a',
+              color: '#c9a96e',
+              padding: '4px 8px',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              borderRadius: '2px',
+            }}
+          >
+            {lang === 'ar' ? 'EN' : 'عربي'}
+          </button>
           {pendingCount > 0 && (
             <Badge color="gold">
-              ⏳ {pendingCount} بانتظار المزامنة
+              ⏳ {pendingCount} {t.pendingSync}
             </Badge>
           )}
           {(!isSupabaseConfigured || !isAuthed) && (
@@ -244,7 +262,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                 fontWeight: 600,
               }}
             >
-              {!isSupabaseConfigured ? '⚙ ربط قاعدة البيانات' : '🔑 تسجيل دخول المزامنة'}
+              {!isSupabaseConfigured ? t.dbConfigBtn : t.syncLoginBtn}
             </button>
           )}
           <button
@@ -266,10 +284,10 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               borderRadius: '2px',
             }}
           >
-            {syncing ? 'جاري المزامنة...' : '↻ مزامنة الآن'}
+            {syncing ? t.syncing : t.syncNow}
           </button>
           <Badge color={isOnline ? 'green' : 'red'}>
-            {isOnline ? '● متصل Online' : '● أوفلاين Offline'}
+            {isOnline ? t.online : t.offline}
           </Badge>
           {cashier && (
             <span style={{ fontSize: '0.875rem', color: '#a0a0a0' }}>

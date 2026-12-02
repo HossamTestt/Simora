@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { useSessionStore } from '../stores/sessionStore';
 import type { Shift } from '../types/pos';
 import { recordShiftOpenOffline } from '../lib/sync/outbox';
+import { getPOSText } from '../lib/i18n';
 
 export default function ShiftOpenScreen() {
-  const { cashier, setShift, clearSession } = useSessionStore();
+  const { cashier, setShift, clearSession, lang, toggleLang } = useSessionStore();
+  const t = getPOSText(lang);
+  const isAr = lang === 'ar';
   const [openingCash, setOpeningCash] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -13,7 +16,7 @@ export default function ShiftOpenScreen() {
     e.preventDefault();
     const cash = parseFloat(openingCash) || 0;
     if (cash < 0) {
-      setError('لا يمكن أن يكون النقد أقل من صفر');
+      setError(t.openingCashNegErr);
       return;
     }
 
@@ -41,12 +44,13 @@ export default function ShiftOpenScreen() {
   const s: React.CSSProperties = {
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
     minHeight: '100vh', background: '#1a1a1a', color: '#f5f5f5',
-    fontFamily: 'system-ui, -apple-system, sans-serif', direction: 'rtl',
+    fontFamily: 'system-ui, -apple-system, sans-serif', direction: isAr ? 'rtl' : 'ltr',
+    position: 'relative',
   };
 
   const card: React.CSSProperties = {
     background: '#242424', border: '1px solid #3a3a3a', borderRadius: '4px',
-    padding: '40px 32px', width: '360px',
+    padding: '40px 32px', width: '360px', maxWidth: '92vw',
   };
 
   const inputStyle: React.CSSProperties = {
@@ -63,17 +67,38 @@ export default function ShiftOpenScreen() {
 
   return (
     <div style={s}>
+      <button
+        type="button"
+        onClick={toggleLang}
+        style={{
+          position: 'absolute',
+          top: '16px',
+          right: isAr ? undefined : '16px',
+          left: isAr ? '16px' : undefined,
+          background: '#242424',
+          border: '1px solid #3a3a3a',
+          color: '#c9a96e',
+          padding: '6px 12px',
+          fontSize: '0.8rem',
+          fontWeight: 700,
+          borderRadius: '4px',
+          cursor: 'pointer',
+        }}
+      >
+        {isAr ? 'English' : 'العربية'}
+      </button>
+
       <div style={card}>
         <div style={{ color: '#c9a96e', fontSize: '1.25rem', fontWeight: 700, marginBottom: '4px' }}>
-          فتح وردية جديدة
+          {t.shiftOpenTitle}
         </div>
         <div style={{ color: '#888', fontSize: '0.8rem', marginBottom: '24px' }}>
-          {cashier?.full_name} · {new Date().toLocaleDateString('ar-EG')}
+          {cashier?.full_name} · {new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')}
         </div>
 
         <form onSubmit={handleOpen}>
           <label style={{ display: 'block', color: '#aaa', fontSize: '0.75rem', marginBottom: '8px' }}>
-            النقد الافتتاحي في الدرج (EGP)
+            {t.openingCashLabel}
           </label>
           <input
             type="number" min="0" step="0.01" value={openingCash}
@@ -86,7 +111,7 @@ export default function ShiftOpenScreen() {
           )}
 
           <button type="submit" disabled={loading} style={{ ...btnStyle, opacity: loading ? 0.6 : 1 }}>
-            {loading ? '...' : '▶ فتح الوردية'}
+            {loading ? '...' : t.openShiftBtn}
           </button>
         </form>
 
@@ -94,7 +119,7 @@ export default function ShiftOpenScreen() {
           onClick={clearSession}
           style={{ marginTop: '16px', background: 'none', border: 'none', color: '#666', cursor: 'pointer', fontSize: '0.75rem', width: '100%' }}
         >
-          تسجيل خروج
+          {t.lockPosBtn}
         </button>
       </div>
     </div>

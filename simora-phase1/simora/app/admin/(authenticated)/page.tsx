@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/staff";
+import { getLang } from "@/lib/lang";
 import DashboardCharts from "./DashboardCharts";
 
 interface DashboardPageProps {
@@ -13,6 +14,8 @@ interface DashboardPageProps {
 
 export default async function AdminDashboardPage({ searchParams }: DashboardPageProps) {
   const session = await requireStaff();
+  const lang = await getLang();
+  const isAr = lang === "ar";
   const params = await searchParams;
   const range = params.range || "30d";
 
@@ -208,11 +211,11 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     .slice(0, 5);
 
   const rangeButtons = [
-    { key: "today", label: "Today" },
-    { key: "7d", label: "Last 7 Days" },
-    { key: "30d", label: "Last 30 Days" },
-    { key: "this_month", label: "This Month" },
-    { key: "last_month", label: "Last Month" },
+    { key: "today", label: isAr ? "اليوم" : "Today" },
+    { key: "7d", label: isAr ? "آخر 7 أيام" : "Last 7 Days" },
+    { key: "30d", label: isAr ? "آخر 30 يوم" : "Last 30 Days" },
+    { key: "this_month", label: isAr ? "هذا الشهر" : "This Month" },
+    { key: "last_month", label: isAr ? "الشهر الماضي" : "Last Month" },
   ];
 
   return (
@@ -220,9 +223,13 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
       {/* Top Header & Range Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
         <div>
-          <h1 className="text-2xl font-display tracking-wider">Executive Dashboard</h1>
+          <h1 className="text-2xl font-display tracking-wider">
+            {isAr ? "لوحة التحكم التنفيذية" : "Executive Dashboard"}
+          </h1>
           <p className="text-xs text-muted mt-1">
-            Real-time verified revenue, pipeline volume, unit economics, and profit analysis
+            {isAr
+              ? "إيرادات فعلية موثقة، حجم المبيعات (أونلاين + POS)، وصافي الأرباح"
+              : "Real-time verified revenue, pipeline volume, unit economics, and profit analysis"}
           </p>
         </div>
 
@@ -247,24 +254,24 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
       </div>
 
       {/* KPI Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Revenue */}
         <div className="bg-white border border-line p-5">
           <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            Collected Revenue
+            {isAr ? "إجمالي الإيرادات المحصّلة" : "Collected Revenue"}
           </span>
           <div className="text-2xl font-semibold font-mono text-black">
             {totalRevenue.toLocaleString()} <span className="text-xs font-normal">EGP</span>
           </div>
           <span className="text-[11px] text-stone-500 mt-1 block">
-            Paid & delivered orders (refunds subtracted)
+            {isAr ? "المبيعات المدفوعة والمكتملة (بعد خصم المرتجعات)" : "Paid & delivered orders (refunds subtracted)"}
           </span>
         </div>
 
         {/* Estimated Net Profit */}
         <div className="bg-white border border-line p-5">
           <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            Net Profit (Est.)
+            {isAr ? "صافي الربح التقديري" : "Net Profit (Est.)"}
           </span>
           <div
             className={`text-2xl font-semibold font-mono ${
@@ -274,41 +281,43 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
             {netProfit.toLocaleString()} <span className="text-xs font-normal">EGP</span>
           </div>
           <span className="text-[11px] text-stone-500 mt-1 block">
-            Net sales − COGS ({totalCOGS.toLocaleString()}) − Expenses ({totalExpenses.toLocaleString()})
+            {isAr
+              ? `صافي المبيعات − التكلفة (${totalCOGS.toLocaleString()}) − المصروفات (${totalExpenses.toLocaleString()})`
+              : `Net sales − COGS (${totalCOGS.toLocaleString()}) − Expenses (${totalExpenses.toLocaleString()})`}
           </span>
         </div>
 
         {/* Orders Pipeline */}
         <div className="bg-white border border-line p-5">
           <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            Total Orders
+            {isAr ? "إجمالي الطلبات والفواتير" : "Total Orders"}
           </span>
           <div className="text-2xl font-semibold font-mono text-black">{totalOrdersCount}</div>
-          <div className="text-[11px] text-stone-500 mt-1 flex items-center gap-2">
-            <span className="text-amber-700 font-medium">{pendingOrdersCount} pending</span>
+          <div className="text-[11px] text-stone-500 mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-amber-700 font-medium">{pendingOrdersCount} {isAr ? "معلق" : "pending"}</span>
             <span>•</span>
-            <span className="text-emerald-700 font-medium">{completedOrdersCount} done</span>
+            <span className="text-emerald-700 font-medium">{completedOrdersCount} {isAr ? "مكتمل" : "done"}</span>
             <span>•</span>
-            <span className="text-rose-700 font-medium">{cancelledOrdersCount} cancelled</span>
+            <span className="text-rose-700 font-medium">{cancelledOrdersCount} {isAr ? "ملغي" : "cancelled"}</span>
           </div>
         </div>
 
         {/* AOV & Products Sold */}
         <div className="bg-white border border-line p-5">
           <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            AOV / Units Sold
+            {isAr ? "متوسط الفاتورة / القطع المباعة" : "AOV / Units Sold"}
           </span>
           <div className="text-2xl font-semibold font-mono text-black">
             {aov.toLocaleString()} <span className="text-xs font-normal">EGP</span>
           </div>
           <span className="text-[11px] text-stone-500 mt-1 block">
-            {totalProductsSold} garments sold in period
+            {isAr ? `${totalProductsSold} قطعة مباعة في الفترة` : `${totalProductsSold} garments sold in period`}
           </span>
         </div>
       </div>
 
       {/* Visual Analytics Charts */}
-      <DashboardCharts dailyData={dailyData} statusData={statusData} />
+      <DashboardCharts dailyData={dailyData} statusData={statusData} lang={lang} />
 
       {/* Bottom Grid: Best Sellers & Recent Orders */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -316,16 +325,16 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
         <div className="bg-white border border-line p-5">
           <div className="flex items-center justify-between pb-3 border-b border-line mb-3">
             <h3 className="text-xs uppercase tracking-wider font-semibold text-muted">
-              Top Selling Garments
+              {isAr ? "الأكثر مبيعاً" : "Top Selling Garments"}
             </h3>
             <Link href="/admin/products" className="text-xs text-muted hover:text-black">
-              View All ↗
+              {isAr ? "عرض الكل ↗" : "View All ↗"}
             </Link>
           </div>
 
           {bestSellers.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted">
-              No product sales recorded in this timeframe.
+              {isAr ? "لا توجد مبيعات منتجات مسجلة في هذه الفترة." : "No product sales recorded in this timeframe."}
             </div>
           ) : (
             <div className="divide-y divide-line text-xs">
@@ -338,7 +347,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
                     <span className="font-medium text-black">{item.name}</span>
                   </div>
                   <div className="text-end font-mono">
-                    <span className="font-bold text-black">{item.units} pcs</span>
+                    <span className="font-bold text-black">{item.units} {isAr ? "قطعة" : "pcs"}</span>
                     <span className="text-[11px] text-muted block">
                       {item.revenue.toLocaleString()} EGP
                     </span>
@@ -353,15 +362,17 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
         <div className="bg-white border border-line p-5">
           <div className="flex items-center justify-between pb-3 border-b border-line mb-3">
             <h3 className="text-xs uppercase tracking-wider font-semibold text-muted">
-              Recent Order Feed
+              {isAr ? "أحدث الطلبات" : "Recent Order Feed"}
             </h3>
             <Link href="/admin/orders" className="text-xs text-muted hover:text-black">
-              Full List ↗
+              {isAr ? "القائمة الكاملة ↗" : "Full List ↗"}
             </Link>
           </div>
 
           {!orders || orders.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted">No orders in this period.</div>
+            <div className="p-8 text-center text-xs text-muted">
+              {isAr ? "لا توجد طلبات أونلاين في هذه الفترة." : "No orders in this period."}
+            </div>
           ) : (
             <div className="divide-y divide-line text-xs">
               {orders.slice(0, 5).map((ord) => (

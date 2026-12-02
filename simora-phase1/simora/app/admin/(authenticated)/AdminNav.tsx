@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import type { StaffRole } from "@/lib/auth/staff";
 import type { EnabledModules } from "@/lib/settings";
@@ -28,9 +28,16 @@ export default function AdminNav({
   lang = "ar",
 }: AdminNavProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isPrivileged = role === "owner" || role === "admin";
   const isAr = lang === "ar";
+
+  function toggleLanguage() {
+    const nextLang = isAr ? "en" : "ar";
+    document.cookie = `lang=${nextLang}; path=/; max-age=31536000; SameSite=Lax`;
+    router.refresh();
+  }
 
   const coreItems = [
     {
@@ -303,16 +310,23 @@ export default function AdminNav({
             <line x1="3" y1="18" x2="21" y2="18" />
           </svg>
         </button>
-        <span className="font-display font-medium tracking-wider text-sm">
+        <span className="font-display font-medium tracking-wider text-sm truncate px-2">
           {brand} {isAr ? "الإدارة" : "ADMIN"}
         </span>
-        {modules.storefront ? (
-          <Link href="/" target="_blank" className="text-xs text-muted hover:text-black">
-            {isAr ? "المتجر ↗" : "Store ↗"}
-          </Link>
-        ) : (
-          <span />
-        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="px-2 py-1 text-[11px] font-semibold border border-line text-stone-700 hover:text-black hover:bg-sand/30 cursor-pointer"
+          >
+            {isAr ? "EN" : "عربي"}
+          </button>
+          {modules.storefront && (
+            <Link href="/" target="_blank" className="text-xs text-muted hover:text-black whitespace-nowrap">
+              {isAr ? "المتجر ↗" : "Store ↗"}
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Backdrop for Mobile */}
@@ -325,9 +339,7 @@ export default function AdminNav({
 
       {/* Sidebar */}
       <aside
-        className={`fixed top-0 bottom-0 ${
-          isAr ? "end-0" : "start-0"
-        } w-64 bg-white border-x border-line z-50 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+        className={`fixed top-0 bottom-0 start-0 w-64 bg-white border-e border-line z-50 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
           mobileOpen
             ? "translate-x-0"
             : isAr
@@ -425,6 +437,14 @@ export default function AdminNav({
 
         {/* Footer Actions */}
         <div className="p-4 border-t border-line bg-white space-y-2">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="flex items-center justify-between w-full px-3 py-2 text-xs border border-line text-stone-700 hover:bg-sand/20 transition-colors cursor-pointer"
+          >
+            <span>{isAr ? "اللغة / Language" : "Language / اللغة"}</span>
+            <span className="font-bold text-black">{isAr ? "English" : "العربية"}</span>
+          </button>
           {modules.storefront && (
             <Link
               href="/"

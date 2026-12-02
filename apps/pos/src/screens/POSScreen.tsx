@@ -250,7 +250,8 @@ function PaymentModal({
 // ─── Main POS Screen ──────────────────────────────────────────────────────────
 export default function POSScreen() {
   const { items, addItem, removeItem, updateQty, setDiscount, clearCart, computedTotals } = useCartStore();
-  const { cashier, shift, clearSession } = useSessionStore();
+  const { cashier, shift, clearSession, lang } = useSessionStore();
+  const isAr = lang === 'ar';
 
   // ─── Permission helpers ───────────────────────────────────────────────────
   const canReturn = cashier?.permissions?.pos_return !== false; // default allow if perm not set
@@ -457,14 +458,14 @@ export default function POSScreen() {
           ⚠ {catalogError}
         </div>
       )}
-      <div style={{ display: 'flex', gap: '8px', direction: 'rtl', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: '8px', direction: isAr ? 'rtl' : 'ltr', flexWrap: 'wrap' }}>
         <input
           ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="ابحث بالاسم أو SKU أو الباركود..."
+          placeholder={isAr ? 'ابحث بالاسم أو SKU أو الباركود...' : 'Search by name, SKU or barcode...'}
           style={{
             background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
             padding: '9px 12px', fontSize: '0.85rem', borderRadius: '2px', outline: 'none',
-            direction: 'rtl', flex: '2 1 180px', boxSizing: 'border-box',
+            direction: isAr ? 'rtl' : 'ltr', flex: '2 1 180px', boxSizing: 'border-box',
           }}
         />
         <select
@@ -476,7 +477,7 @@ export default function POSScreen() {
             flex: '1 1 120px',
           }}
         >
-          <option value="ALL">كل الفئات ({variants.length})</option>
+          <option value="ALL">{isAr ? `كل الفئات (${variants.length})` : `All Categories (${variants.length})`}</option>
           {categories.map((cat) => (
             <option key={cat} value={cat}>{cat}</option>
           ))}
@@ -495,7 +496,7 @@ export default function POSScreen() {
             flex: '1 1 160px', fontWeight: 600,
           }}
         >
-          <option value="">+ اختر منتج من المخزون...</option>
+          <option value="">{isAr ? '+ اختر منتج من المخزون...' : '+ Quick select product...'}</option>
           {variants.map((v) => {
             const p = priceMap[v.product_id] ?? 0;
             const label = [v.name_snapshot, v.size, v.color, `${p} EGP`, `(${v.stock})`].filter(Boolean).join(' · ');
@@ -517,7 +518,7 @@ export default function POSScreen() {
               whiteSpace: 'nowrap',
             }}
           >
-            {catalogLoading ? 'جاري التحديث...' : '↻ تحديث المخزون'}
+            {catalogLoading ? (isAr ? 'جاري التحديث...' : 'Refreshing...') : (isAr ? '↻ تحديث المخزون' : '↻ Refresh Stock')}
           </button>
         )}
       </div>
@@ -567,14 +568,20 @@ export default function POSScreen() {
                 {price.toFixed(0)} EGP
               </div>
               <div style={{ fontSize: '0.65rem', color: lowOrNeg ? '#f87171' : '#888', marginTop: '4px' }}>
-                {lowOrNeg ? `رصيد سالب/صفر (${v.stock})` : `${v.stock} متاح`}
+                {lowOrNeg
+                  ? isAr
+                    ? `رصيد سالب/صفر (${v.stock})`
+                    : `Out/Neg (${v.stock})`
+                  : isAr
+                  ? `${v.stock} متاح`
+                  : `${v.stock} in stock`}
               </div>
             </button>
           );
         })}
         {filtered.length === 0 && (
           <div style={{ gridColumn: '1/-1', textAlign: 'center', color: '#555', padding: '40px 0', fontSize: '0.85rem' }}>
-            لا توجد نتائج
+            {isAr ? 'لا توجد نتائج' : 'No products found'}
           </div>
         )}
       </div>
@@ -583,15 +590,15 @@ export default function POSScreen() {
 
   // Right pane: cart
   const rightPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px', direction: isAr ? 'rtl' : 'ltr' }}>
       <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '0.875rem', borderBottom: '1px solid #3a3a3a', paddingBottom: '8px' }}>
-        السلة ({items.length} صنف)
+        {isAr ? `السلة (${items.length} صنف)` : `Cart (${items.length} items)`}
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto' }}>
         {items.length === 0 ? (
           <div style={{ color: '#555', textAlign: 'center', padding: '40px 0', fontSize: '0.8rem' }}>
-            السلة فارغة
+            {isAr ? 'السلة فارغة' : 'Cart is empty'}
           </div>
         ) : (
           items.map((item) => (
@@ -632,17 +639,17 @@ export default function POSScreen() {
       {/* Totals */}
       <div style={{ borderTop: '1px solid #3a3a3a', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#aaa' }}>
-          <span>الإجمالي الجزئي</span>
+          <span>{isAr ? 'الإجمالي الجزئي' : 'Subtotal'}</span>
           <span>{totals.subtotal.toFixed(2)} EGP</span>
         </div>
         {totals.discount_total > 0 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#f87171' }}>
-            <span>خصم</span>
+            <span>{isAr ? 'خصم' : 'Discount'}</span>
             <span>−{totals.discount_total.toFixed(2)} EGP</span>
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1.1rem', color: '#f5f5f5' }}>
-          <span>الإجمالي</span>
+          <span>{isAr ? 'الإجمالي' : 'Total'}</span>
           <span>{totals.total.toFixed(2)} EGP</span>
         </div>
       </div>
@@ -657,9 +664,9 @@ export default function POSScreen() {
       {/* License Suspension or Offline Grace Alert */}
       {!licenseInfo.isValid && (
         <div style={{ padding: '12px', background: '#3b1c1c', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.8rem', textAlign: 'center', borderRadius: '2px', lineHeight: 1.5 }}>
-          ⚠️ <strong>تنبيه النظام (وضع القراءة فقط):</strong>
+          ⚠️ <strong>{isAr ? 'تنبيه النظام (وضع القراءة فقط):' : 'System Alert (Read-Only Mode):'}</strong>
           <br />
-          {licenseInfo.reason || 'الاشتراك غير سارٍ. تم تعطيل عمليات البيع.'}
+          {licenseInfo.reason || (isAr ? 'الاشتراك غير سارٍ. تم تعطيل عمليات البيع.' : 'Subscription inactive. Sales disabled.')}
         </div>
       )}
 
@@ -676,7 +683,7 @@ export default function POSScreen() {
               fontWeight: 700, fontSize: '1rem', borderRadius: '2px', letterSpacing: '0.05em',
             }}
           >
-            {!licenseInfo.isValid ? '⛔ البيع موقوف' : '✓ تحصيل الدفع'}
+            {!licenseInfo.isValid ? (isAr ? '⛔ البيع موقوف' : '⛔ Sales Suspended') : (isAr ? '✓ تحصيل الدفع' : '✓ Collect Payment')}
           </button>
           <button
             onClick={() => setShowDiscountModal(true)}
@@ -688,7 +695,7 @@ export default function POSScreen() {
               fontWeight: 700, fontSize: '0.85rem', borderRadius: '2px',
             }}
           >
-            ٪ خصم
+            {isAr ? '٪ خصم' : '% Discount'}
           </button>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
@@ -699,7 +706,7 @@ export default function POSScreen() {
               color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
             }}
           >
-            مسح السلة
+            {isAr ? 'مسح السلة' : 'Clear Cart'}
           </button>
           {canReturn && (
           <button
@@ -709,7 +716,7 @@ export default function POSScreen() {
               color: '#60a5fa', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
             }}
           >
-            ↺ مرتجع
+            {isAr ? '↺ مرتجع' : '↺ Return'}
           </button>
           )}
           {lastReceipt && (
@@ -720,7 +727,7 @@ export default function POSScreen() {
                 color: '#c9a96e', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
               }}
             >
-              🖨 نسخة
+              {isAr ? '🖨 نسخة' : '🖨 Reprint'}
             </button>
           )}
           <button
@@ -730,7 +737,7 @@ export default function POSScreen() {
               color: '#888', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
             }}
           >
-            إغلاق وردية
+            {isAr ? 'إغلاق وردية' : 'Close Shift'}
           </button>
         </div>
         <button
@@ -740,7 +747,7 @@ export default function POSScreen() {
             color: '#555', cursor: 'pointer', fontSize: '0.65rem',
           }}
         >
-          تسجيل خروج
+          {isAr ? 'قفل الكاشير / تسجيل خروج' : 'Lock POS / Sign Out'}
         </button>
       </div>
     </div>

@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 import type { CashierSession, Shift } from '../types/pos';
+import type { POSLang } from '../lib/i18n';
 
 interface SessionState {
   cashier: CashierSession | null;
   shift: Shift | null;
   isOnline: boolean;
+  lang: POSLang;
 }
 
 interface SessionActions {
@@ -12,6 +14,8 @@ interface SessionActions {
   setShift: (shift: Shift) => void;
   clearSession: () => void;
   setOnline: (online: boolean) => void;
+  setLang: (lang: POSLang) => void;
+  toggleLang: () => void;
 }
 
 type SessionStore = SessionState & SessionActions;
@@ -33,6 +37,7 @@ export const useSessionStore = create<SessionStore>((set) => {
     cashier: null,
     shift: null,
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    lang: (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_lang') === 'en' ? 'en' : 'ar') as POSLang,
 
     setSession: (cashier: CashierSession) => set({ cashier }),
 
@@ -41,6 +46,22 @@ export const useSessionStore = create<SessionStore>((set) => {
     clearSession: () => set({ cashier: null, shift: null }),
 
     setOnline: (online: boolean) => set({ isOnline: online }),
+
+    setLang: (lang: POSLang) => {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('simora_pos_lang', lang);
+      }
+      set({ lang });
+    },
+
+    toggleLang: () =>
+      set((state) => {
+        const next: POSLang = state.lang === 'ar' ? 'en' : 'ar';
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('simora_pos_lang', next);
+        }
+        return { lang: next };
+      }),
   };
 });
 

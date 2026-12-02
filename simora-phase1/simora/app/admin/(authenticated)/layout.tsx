@@ -13,7 +13,7 @@ export default async function AuthenticatedAdminLayout({
   const lang = await getLang();
 
   return (
-    <div className="min-h-screen bg-sand/20 flex flex-col lg:flex-row text-black" dir={lang === "ar" ? "rtl" : "ltr"}>
+    <div className="min-h-screen bg-sand/20 flex flex-col lg:flex-row text-black overflow-x-hidden" dir={lang === "ar" ? "rtl" : "ltr"}>
       <AdminNav
         brand={session.tenantName || s.brand}
         userEmail={session.user.email}
@@ -23,8 +23,8 @@ export default async function AuthenticatedAdminLayout({
         modules={s.modules}
         lang={lang}
       />
-      <div className={`flex-1 ${lang === "ar" ? "lg:me-64" : "lg:ms-64"} flex flex-col min-h-screen`}>
-        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">{children}</main>
+      <div className="flex-1 min-w-0 lg:ms-64 flex flex-col min-h-screen">
+        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto min-w-0">{children}</main>
       </div>
     </div>
   );

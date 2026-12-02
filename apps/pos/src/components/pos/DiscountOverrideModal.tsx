@@ -64,7 +64,7 @@ export default function DiscountOverrideModal({
       // Ignore
     }
     // Demo manager PIN fallback
-    return pin === '9999';
+    return import.meta.env.DEV && pin === '9999';
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -74,7 +74,7 @@ export default function DiscountOverrideModal({
     if (needsOverride) {
       const ok = await verifyManagerPin(managerPin);
       if (!ok) {
-        setError(`الخصم يتجاوز حد الكاشير (${CASHIER_MAX_DISCOUNT_PCT}%). أدخل PIN المدير الصحيح (تجريبي: 9999)`);
+        setError(`الخصم يتجاوز حد الكاشير (${CASHIER_MAX_DISCOUNT_PCT}%). أدخل PIN المدير الصحيح`);
         return;
       }
 
@@ -196,7 +196,7 @@ export default function DiscountOverrideModal({
               type="password"
               value={managerPin}
               onChange={(e) => setManagerPin(e.target.value)}
-              placeholder="PIN المدير (تجريبي: 9999)"
+              placeholder="PIN المدير"
               style={{
                 width: '100%',
                 padding: '8px',

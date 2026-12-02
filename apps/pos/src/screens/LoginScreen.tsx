@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useSessionStore } from '../stores/sessionStore';
 import { syncCatalog } from '../lib/sync/catalogSync';
+import { getPOSText } from '../lib/i18n';
 import db from '../lib/db/schema';
 import type { CashierSession } from '../types/pos';
 
-// Helper: SHA-256 via SubtleCrypto
+// Helper: SHA-256 via SubtleCrypto (works offline)
 export async function hashPin(pin: string): Promise<string> {
   const salt = 'simora-pos-v1';
   const data = new TextEncoder().encode(salt + pin);
@@ -19,46 +20,83 @@ interface Props {
   onLoginSuccess: () => void;
 }
 
+type LoginMode = 'email' | 'pin_setup' | 'pin_login';
+
+const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '↵'];
+
 export default function LoginScreen({ onLoginSuccess }: Props) {
-  const { setSession } = useSessionStore();
+  const { setSession, setShift, lang, toggleLang } = useSessionStore();
+  const t = getPOSText(lang);
+  const isAr = lang === 'ar';
+
+  const [mode, setMode] = useState<LoginMode>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pendingSession, setPendingSession] = useState<CashierSession | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [pinInput, setPinInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<string>('');
+  const [branchLabel, setBranchLabel] = useState<string>('');
 
-  async function handleLogin(e: React.FormEvent) {
+  // Check if this device already has a Quick PIN configured
+  useEffect(() => {
+    async function detectMode() {
+      try {
+        const activation = await db.metadata.get('activation_state');
+        const actVal = activation?.value as { tenant_name?: string; email?: string } | undefined;
+        if (actVal?.tenant_name) setBranchLabel(actVal.tenant_name);
+        const cached = await db.cashier_sessions.toArray();
+        if (cached.some((c) => Boolean(c.pin_hash))) {
+          setMode('pin_login');
+        }
+      } catch {
+        // ignore
+      }
+    }
+    detectMode();
+  }, []);
+
+  async function finalizeLogin(session: CashierSession) {
+    setSession(session);
+    const openShift = await db.shifts.where('status').equals('open').first();
+    if (openShift) {
+      setShift(openShift);
+    }
+    onLoginSuccess();
+  }
+
+  async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
-      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور');
+      setError(t.errMissingCreds);
       return;
     }
 
     if (!isSupabaseConfigured) {
-      setError('لم يتم إعداد الاتصال بالخادم الرئيسي — يرجى التأكد من اتصال الإنترنت');
+      setError(t.errNotConfigured);
       return;
     }
 
     setLoading(true);
-    setLoadingStatus('جارٍ التحقق من بيانات الدخول...');
+    setLoadingStatus(t.verifying);
 
     try {
-      // 1. Authenticate with Supabase Auth (Dashboard Credentials)
       const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
       });
 
       if (authError || !authData.user) {
-        throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة');
+        throw new Error(t.errInvalidCreds);
       }
 
-      setLoadingStatus('تم التحقق بنجاح! جارٍ تحميل بيانات الفرع والمخزون...');
+      setLoadingStatus(t.syncingCatalog);
 
-      // 2. Fetch the user's tenant from tenant_members
       const { data: membership, error: memError } = await supabase
         .from('tenant_members')
         .select('tenant_id, role, permissions, tenants(id, name, slug)')
@@ -67,21 +105,27 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         .maybeSingle();
 
       if (memError || !membership) {
-        // Fallback: Check if there is an active tenant in metadata/localStorage
-        const storedTenantId = typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null;
+        const storedTenantId =
+          typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null;
         if (!storedTenantId) {
-          throw new Error('هذا الحساب غير مربوط بأي متجر أو فرع مصرح به');
+          throw new Error(t.errNoTenant);
         }
       }
 
-      const tenantId = membership?.tenant_id || (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : '') || '';
-      const tenantData = membership?.tenants as unknown as { id: string; name: string; slug: string } | undefined;
+      const tenantId =
+        membership?.tenant_id ||
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : '') ||
+        '';
+      const tenantData = membership?.tenants as unknown as
+        | { id: string; name: string; slug: string }
+        | undefined;
       const tenantName = tenantData?.name || 'SIMORA';
       const tenantSlug = tenantData?.slug || 'simora';
 
-      // 3. Persist activation and tenant metadata in Dexie and localStorage
-      const activeDeviceId = (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
-      const activePrefix = (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
+      const activeDeviceId =
+        (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
+      const activePrefix =
+        (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
 
       if (tenantId) {
         if (typeof localStorage !== 'undefined') {
@@ -101,23 +145,23 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         });
       }
 
-      // 4. Force full catalog sync from Supabase using this tenant_id
-      setLoadingStatus('جارٍ مزامنة المنتجات والمخزون للفرع...');
+      setLoadingStatus(t.syncingProducts);
       try {
         await syncCatalog(true);
       } catch (syncErr) {
         console.warn('[LoginScreen] Catalog sync warning:', syncErr);
       }
 
-      // 5. Establish Cashier Session
-      const fullName = (authData.user.user_metadata?.full_name as string) || authData.user.email || 'الكاشير';
+      const existing = await db.cashier_sessions.where('user_id').equals(authData.user.id).first();
+      const fullName =
+        (authData.user.user_metadata?.full_name as string) || authData.user.email || 'Cashier';
       const userRole = (membership?.role as string) || 'owner';
 
       const session: CashierSession = {
         user_id: authData.user.id,
         full_name: fullName,
         role: userRole as 'owner' | 'admin' | 'cashier',
-        pin_hash: '',
+        pin_hash: existing?.pin_hash || '',
         permissions: (membership?.permissions as Record<string, boolean>) || {
           pos_sell: true,
           pos_return: true,
@@ -128,18 +172,108 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         shift_id: null,
       };
 
-      // Cache session in Dexie cashier_sessions for offline access
       await db.cashier_sessions.put(session);
 
-      setSession(session);
-      onLoginSuccess();
+      if (!session.pin_hash) {
+        setPendingSession(session);
+        setMode('pin_setup');
+      } else {
+        await finalizeLogin(session);
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول';
+      const msg = err instanceof Error ? err.message : t.errLoginFailed;
       setError(msg);
     } finally {
       setLoading(false);
       setLoadingStatus('');
     }
+  }
+
+  async function handleSavePin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingSession) return;
+    setError(null);
+
+    const cleaned = newPin.trim();
+    if (cleaned.length < 4) {
+      setError(t.pinMinError);
+      return;
+    }
+
+    const hashed = await hashPin(cleaned);
+    const updated: CashierSession = { ...pendingSession, pin_hash: hashed };
+    await db.cashier_sessions.put(updated);
+    await finalizeLogin(updated);
+  }
+
+  async function handleSkipPin() {
+    if (!pendingSession) return;
+    await finalizeLogin(pendingSession);
+  }
+
+  const handlePinKey = useCallback(
+    async (key: string) => {
+      if (loading) return;
+      setError(null);
+
+      if (key === '⌫') {
+        setPinInput((p) => p.slice(0, -1));
+        return;
+      }
+
+      if (key === '↵') {
+        if (pinInput.length < 4) {
+          setError(t.pinMinError);
+          return;
+        }
+        setLoading(true);
+        try {
+          const hashed = await hashPin(pinInput);
+          const allStaff = await db.cashier_sessions.toArray();
+          const matched = allStaff.find((s) => s.pin_hash === hashed);
+          if (matched) {
+            await finalizeLogin(matched);
+          } else {
+            setError(t.pinWrongError);
+            setPinInput('');
+          }
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (pinInput.length < 8) {
+        setPinInput((p) => p + key);
+      }
+    },
+    [loading, pinInput, t.pinMinError, t.pinWrongError]
+  );
+
+  useEffect(() => {
+    if (mode !== 'pin_login') return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key >= '0' && e.key <= '9') {
+        handlePinKey(e.key);
+      } else if (e.key === 'Backspace') {
+        handlePinKey('⌫');
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handlePinKey('↵');
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, handlePinKey]);
+
+  async function handleSwitchToEmail() {
+    setError(null);
+    setPinInput('');
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+    setMode('email');
   }
 
   const containerStyle: React.CSSProperties = {
@@ -151,15 +285,17 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
     background: '#141414',
     color: '#f5f5f5',
     fontFamily: 'system-ui, -apple-system, sans-serif',
-    direction: 'rtl',
+    direction: isAr ? 'rtl' : 'ltr',
+    position: 'relative',
   };
 
   const cardStyle: React.CSSProperties = {
     background: '#1f1f1f',
     border: '1px solid #333333',
     borderRadius: '6px',
-    padding: '40px 36px',
-    width: '380px',
+    padding: '36px 32px',
+    width: '390px',
+    maxWidth: '92vw',
     boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
     textAlign: 'center',
   };
@@ -174,7 +310,6 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
     fontSize: '0.95rem',
     boxSizing: 'border-box',
     outline: 'none',
-    transition: 'border-color 0.2s',
   };
 
   const buttonStyle: React.CSSProperties = {
@@ -187,74 +322,183 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
     fontSize: '1rem',
     fontWeight: 700,
     cursor: loading ? 'not-allowed' : 'pointer',
-    marginTop: '10px',
-    transition: 'background 0.2s',
+    marginTop: '8px',
   };
 
   return (
     <div style={containerStyle}>
+      <button
+        type="button"
+        onClick={toggleLang}
+        style={{
+          position: 'absolute',
+          top: '16px',
+          right: isAr ? undefined : '16px',
+          left: isAr ? '16px' : undefined,
+          background: '#242424',
+          border: '1px solid #3a3a3a',
+          color: '#c9a96e',
+          padding: '6px 12px',
+          fontSize: '0.8rem',
+          fontWeight: 700,
+          borderRadius: '4px',
+          cursor: 'pointer',
+        }}
+      >
+        {isAr ? 'English' : 'العربية'}
+      </button>
+
       <div style={cardStyle}>
         <div style={{ color: '#c9a96e', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
           SIMORA POS
         </div>
-        <div style={{ color: '#888', fontSize: '0.85rem', marginBottom: '28px' }}>
-          تسجيل الدخول بالنظام الموحد
+        <div style={{ color: '#888', fontSize: '0.85rem', marginBottom: '24px' }}>
+          {branchLabel ? `${branchLabel} · ` : ''}
+          {mode === 'pin_login'
+            ? t.pinLoginTitle
+            : mode === 'pin_setup'
+            ? t.pinSetupTitle
+            : t.brandSub}
         </div>
 
         {error && (
-          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '18px', textAlign: 'right' }}>
+          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '16px', textAlign: isAr ? 'right' : 'left' }}>
             {error}
           </div>
         )}
 
         {loadingStatus && (
-          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '18px', textAlign: 'center' }}>
+          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '16px', textAlign: 'center' }}>
             ⏳ {loadingStatus}
           </div>
         )}
 
-        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'right' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
-              البريد الإلكتروني (المسجل باللوحة)
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="مثال: tagamoa@simora.shop"
-              disabled={loading}
-              required
-              autoFocus
-              dir="ltr"
-              style={inputStyle}
-            />
-          </div>
+        {mode === 'email' && (
+          <>
+            <form onSubmit={handleEmailLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: isAr ? 'right' : 'left' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+                  {t.emailLabel}
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={t.emailPlaceholder}
+                  disabled={loading}
+                  required
+                  autoFocus
+                  dir="ltr"
+                  style={inputStyle}
+                />
+              </div>
 
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
-              كلمة المرور
-            </label>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+                  {t.passwordLabel}
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  disabled={loading}
+                  required
+                  dir="ltr"
+                  style={inputStyle}
+                />
+              </div>
+
+              <button type="submit" disabled={loading} style={buttonStyle}>
+                {loading ? t.loggingIn : t.loginBtn}
+              </button>
+            </form>
+
+            <div style={{ marginTop: '22px', paddingTop: '14px', borderTop: '1px solid #2a2a2a', color: '#666', fontSize: '0.75rem', lineHeight: 1.6 }}>
+              {t.loginFooter}
+            </div>
+          </>
+        )}
+
+        {mode === 'pin_setup' && (
+          <form onSubmit={handleSavePin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ color: '#aaa', fontSize: '0.8rem', lineHeight: 1.5 }}>{t.pinSetupDesc}</div>
             <input
               type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••••••"
-              disabled={loading}
-              required
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+              placeholder={t.pinPlaceholder}
+              autoFocus
               dir="ltr"
-              style={inputStyle}
+              style={{ ...inputStyle, textAlign: 'center', fontSize: '1.25rem', letterSpacing: '0.35em' }}
             />
-          </div>
+            <button type="submit" style={buttonStyle}>
+              {t.pinSaveBtn}
+            </button>
+            <button
+              type="button"
+              onClick={handleSkipPin}
+              style={{ background: 'none', border: '1px solid #3a3a3a', color: '#aaa', padding: '10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              {t.pinSkipBtn}
+            </button>
+          </form>
+        )}
 
-          <button type="submit" disabled={loading} style={buttonStyle}>
-            {loading ? 'جارٍ تسجيل الدخول والمزامنة...' : 'دخول إلى نقطة البيع'}
-          </button>
-        </form>
+        {mode === 'pin_login' && (
+          <>
+            <div style={{ marginBottom: '20px', height: '20px' }}>
+              {Array.from({ length: Math.max(4, pinInput.length) }, (_, i) => (
+                <span
+                  key={i}
+                  style={{
+                    width: '14px',
+                    height: '14px',
+                    borderRadius: '50%',
+                    background: i < pinInput.length ? '#c9a96e' : '#3a3a3a',
+                    border: '1px solid #c9a96e',
+                    display: 'inline-block',
+                    margin: '0 4px',
+                  }}
+                />
+              ))}
+            </div>
 
-        <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #2a2a2a', color: '#666', fontSize: '0.75rem', lineHeight: 1.6 }}>
-          سجّل دخولك بحساب الفرع أو الكاشير المعتمد في الـ Dashboard لتحميل الكتالوج والمخزون مباشرة.
-        </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '20px', direction: 'ltr' }}>
+              {PIN_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handlePinKey(key)}
+                  disabled={loading}
+                  style={{
+                    height: '54px',
+                    background: key === '↵' ? '#c9a96e' : key === '⌫' ? '#3a3a3a' : '#2e2e2e',
+                    border: '1px solid #3a3a3a',
+                    color: key === '↵' ? '#1a1a1a' : '#f5f5f5',
+                    fontSize: '1.25rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    borderRadius: '4px',
+                  }}
+                >
+                  {loading && key === '↵' ? '...' : key}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSwitchToEmail}
+              style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
+            >
+              {t.switchAccount}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

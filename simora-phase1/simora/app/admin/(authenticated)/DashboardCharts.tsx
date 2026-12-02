@@ -26,29 +26,34 @@ interface StatusData {
 export default function DashboardCharts({
   dailyData,
   statusData,
+  lang = "ar",
 }: {
   dailyData: DailyData[];
   statusData: StatusData[];
+  lang?: "ar" | "en";
 }) {
+  const isAr = lang === "ar";
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Revenue & Orders Trend Area Chart */}
       <div className="lg:col-span-2 bg-white border border-line p-5">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
             <h3 className="text-xs uppercase tracking-wider font-semibold text-muted">
-              Revenue & Order Trend
+              {isAr ? "اتجاه الإيرادات والطلبات" : "Revenue & Order Trend"}
             </h3>
-            <p className="text-[11px] text-muted">Real daily volume from confirmed and paid sales</p>
+            <p className="text-[11px] text-muted">
+              {isAr ? "الحجم اليومي الفعلي من المبيعات المؤكدة والمدفوعة" : "Real daily volume from confirmed and paid sales"}
+            </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="flex items-center gap-1.5 text-stone-700">
               <span className="w-2.5 h-2.5 bg-black inline-block" />
-              <span>Revenue (EGP)</span>
+              <span>{isAr ? "الإيرادات (EGP)" : "Revenue (EGP)"}</span>
             </span>
             <span className="flex items-center gap-1.5 text-stone-700">
               <span className="w-2.5 h-2.5 bg-gold inline-block" />
-              <span>Orders</span>
+              <span>{isAr ? "الطلبات" : "Orders"}</span>
             </span>
           </div>
         </div>
@@ -56,7 +61,7 @@ export default function DashboardCharts({
         <div className="h-72 w-full">
           {dailyData.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-muted">
-              No sales data recorded for this time range.
+              {isAr ? "لا توجد مبيعات مسجلة في هذه الفترة." : "No sales data recorded for this time range."}
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
