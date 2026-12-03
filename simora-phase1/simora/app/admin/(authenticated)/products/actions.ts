@@ -2,8 +2,12 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/staff";
+import { resolvePermissions } from "@/lib/auth/permissions";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { buildStructuredSku } from "@/lib/sku";
+import { generateEan13FromSequence, isValidBarcode } from "@/lib/ean13";
+import { writeAuditLog } from "@/lib/audit";
 
 const productSchema = z.object({
   name_ar: z.string().min(2, "Arabic name is required"),
@@ -21,7 +25,10 @@ const productSchema = z.object({
 });
 
 export async function saveProductAction(formData: FormData) {
-  await requireStaff();
+  const session = await requireStaff();
+  if (!resolvePermissions(session.profile.role).edit_inventory) {
+    return { error: "غير مصرح لك بتعديل المنتجات (edit_inventory required)" };
+  }
   const supabase = await createClient();
 
   const id = formData.get("id")?.toString();
@@ -49,24 +56,66 @@ export async function saveProductAction(formData: FormData) {
 
   try {
     if (id) {
+      const { data: prev } = await supabase
+        .from("products")
+        .select("price, sale_price, cost_price, status")
+        .eq("id", id)
+        .single();
+
       const { error } = await supabase
         .from("products")
         .update(payload)
         .eq("id", id);
       if (error) throw error;
+
+      if (
+        prev &&
+        (prev.price !== payload.price ||
+          prev.sale_price !== payload.sale_price ||
+          prev.cost_price !== payload.cost_price)
+      ) {
+        await writeAuditLog({
+          tenantId: session.tenantId,
+          actorId: session.user.id,
+          actorEmail: session.user.email,
+          action: "product_price_updated",
+          entityType: "product",
+          entityId: id,
+          oldValues: prev,
+          newValues: {
+            price: payload.price,
+            sale_price: payload.sale_price ?? null,
+            cost_price: payload.cost_price,
+          },
+        });
+      }
     } else {
       const { data: newProd, error } = await supabase
         .from("products")
-        .insert(payload)
+        .insert({ ...payload, tenant_id: session.tenantId })
         .select("id")
         .single();
       if (error) throw error;
 
+      const { data: styleSeq } = await supabase.rpc("next_style_code", {
+        p_tenant_id: session.tenantId,
+      });
+      const styleNum = typeof styleSeq === "number" ? styleSeq : Math.floor(1000 + Math.random() * 8999);
+      const { data: eanCode } = await supabase.rpc("next_ean13_barcode", {
+        p_tenant_id: session.tenantId,
+      });
+      const barcode =
+        typeof eanCode === "string" && eanCode.length === 13
+          ? eanCode
+          : generateEan13FromSequence(Date.now() % 1000000);
+
       await supabase.from("product_variants").insert({
+        tenant_id: session.tenantId,
         product_id: newProd.id,
-        size: "Standard",
+        size: "OS",
         color: "Standard",
-        sku: `${payload.slug.toUpperCase()}-STD`,
+        sku: buildStructuredSku({ styleNumber: styleNum, color: "Standard", size: "OS" }),
+        barcode,
         stock: 0,
       });
     }
@@ -80,7 +129,10 @@ export async function saveProductAction(formData: FormData) {
 }
 
 export async function deleteProductAction(productId: string) {
-  await requireStaff();
+  const session = await requireStaff();
+  if (!resolvePermissions(session.profile.role).edit_inventory) {
+    throw new Error("غير مصرح لك بحذف المنتجات");
+  }
   const supabase = await createClient();
 
   const { data: existingItems } = await supabase
@@ -107,31 +159,71 @@ export async function deleteProductAction(productId: string) {
 }
 
 export async function saveVariantAction(formData: FormData) {
-  await requireStaff();
+  const session = await requireStaff();
+  if (!resolvePermissions(session.profile.role).edit_inventory) {
+    throw new Error("غير مصرح لك بتعديل المتغيرات");
+  }
   const supabase = await createClient();
 
   const id = formData.get("id")?.toString();
   const product_id = formData.get("product_id")?.toString();
-  const size = formData.get("size")?.toString()?.trim() || null;
-  const color = formData.get("color")?.toString()?.trim() || null;
+  const size = formData.get("size")?.toString()?.trim() || "OS";
+  const color = formData.get("color")?.toString()?.trim() || "Standard";
   const color_hex = formData.get("color_hex")?.toString()?.trim() || null;
-  const sku = formData.get("sku")?.toString()?.trim() || null;
-  const stock = Math.max(0, parseInt(formData.get("stock")?.toString() || "0", 10));
-  const barcode = formData.get("barcode")?.toString()?.trim() || null;
+  let sku = formData.get("sku")?.toString()?.trim()?.toUpperCase() || null;
+  const desiredStock = Math.max(0, parseInt(formData.get("stock")?.toString() || "0", 10));
+  let barcode = formData.get("barcode")?.toString()?.trim() || null;
 
   if (!product_id) throw new Error("Product ID is required");
+  if (barcode && !isValidBarcode(barcode)) {
+    throw new Error("صيغة الباركود غير صالحة");
+  }
 
+  let variantId = id;
   if (id) {
+    const { data: curr } = await supabase
+      .from("product_variants")
+      .select("sku, sku_locked")
+      .eq("id", id)
+      .single();
+    if (curr?.sku_locked && sku && sku !== curr.sku) {
+      throw new Error("لا يمكن تعديل كود SKU بعد أول عملية بيع أو طباعة ملصق");
+    }
     const { error } = await supabase
       .from("product_variants")
-      .update({ size, color, color_hex, sku, stock, barcode })
+      .update({ size, color, color_hex, sku, barcode })
       .eq("id", id);
     if (error) throw error;
   } else {
-    const { error } = await supabase
+    if (!sku) {
+      const { data: styleSeq } = await supabase.rpc("next_style_code", { p_tenant_id: session.tenantId });
+      const styleNum = typeof styleSeq === "number" ? styleSeq : Math.floor(1000 + Math.random() * 8999);
+      sku = buildStructuredSku({ styleNumber: styleNum, color, size });
+    }
+    if (!barcode) {
+      const { data: eanCode } = await supabase.rpc("next_ean13_barcode", { p_tenant_id: session.tenantId });
+      barcode =
+        typeof eanCode === "string" && eanCode.length === 13
+          ? eanCode
+          : generateEan13FromSequence(Date.now() % 1000000);
+    }
+    // Always insert with stock = 0; append-only stock_movements updates stock
+    const { data: created, error } = await supabase
       .from("product_variants")
-      .insert({ product_id, size, color, color_hex, sku, stock, barcode });
+      .insert({ tenant_id: session.tenantId, product_id, size, color, color_hex, sku, stock: 0, barcode })
+      .select("id")
+      .single();
     if (error) throw error;
+    variantId = created.id;
+  }
+
+  if (variantId) {
+    await supabase.rpc("adjust_variant_stock", {
+      p_variant_id: variantId,
+      p_new_stock: desiredStock,
+      p_reason: id ? "Variant edit adjustment" : "Initial variant stock",
+      p_actor: session.user.id,
+    });
   }
 
   revalidatePath(`/admin/products/${product_id}`);
@@ -140,7 +232,10 @@ export async function saveVariantAction(formData: FormData) {
 }
 
 export async function deleteVariantAction(variantId: string, productId: string) {
-  await requireStaff();
+  const session = await requireStaff();
+  if (!resolvePermissions(session.profile.role).edit_inventory) {
+    throw new Error("غير مصرح لك بحذف المتغيرات");
+  }
   const supabase = await createClient();
 
   const { error } = await supabase.from("product_variants").delete().eq("id", variantId);
@@ -153,6 +248,9 @@ export async function deleteVariantAction(variantId: string, productId: string) 
 
 export async function adjustStockAction(formData: FormData) {
   const session = await requireStaff();
+  if (!resolvePermissions(session.profile.role).edit_inventory) {
+    throw new Error("غير مصرح لك بتعديل المخزون");
+  }
   const supabase = await createClient();
 
   const variant_id = formData.get("variant_id")?.toString();
@@ -162,6 +260,13 @@ export async function adjustStockAction(formData: FormData) {
   if (!variant_id) throw new Error("Variant ID is required");
   if (new_stock < 0) throw new Error("Stock cannot be negative");
 
+  const { data: curr } = await supabase
+    .from("product_variants")
+    .select("stock, sku")
+    .eq("id", variant_id)
+    .single();
+  const oldStock = curr?.stock ?? 0;
+
   const { error } = await supabase.rpc("adjust_variant_stock", {
     p_variant_id: variant_id,
     p_new_stock: new_stock,
@@ -170,28 +275,30 @@ export async function adjustStockAction(formData: FormData) {
   });
 
   if (error) {
-    const { data: curr } = await supabase
-      .from("product_variants")
-      .select("stock")
-      .eq("id", variant_id)
-      .single();
-
-    const oldStock = curr?.stock || 0;
-    await supabase.from("product_variants").update({ stock: new_stock }).eq("id", variant_id);
-
-    try {
-      await supabase.from("inventory_logs").insert({
+    const delta = new_stock - oldStock;
+    if (delta !== 0) {
+      const { error: movErr } = await supabase.from("stock_movements").insert({
+        tenant_id: session.tenantId,
         variant_id,
-        delta: new_stock - oldStock,
-        reason,
-        actor: session.user.id,
-        previous_stock: oldStock,
-        new_stock,
+        qty_delta: delta,
+        reason: "adjustment",
+        ref_id: reason,
+        created_by: session.user.id,
       });
-    } catch {
-      // ignore
+      if (movErr) throw movErr;
     }
   }
+
+  await writeAuditLog({
+    tenantId: session.tenantId,
+    actorId: session.user.id,
+    actorEmail: session.user.email,
+    action: "stock_adjusted",
+    entityType: "product_variant",
+    entityId: variant_id,
+    oldValues: { stock: oldStock, sku: curr?.sku },
+    newValues: { stock: new_stock, reason },
+  });
 
   revalidatePath("/admin/inventory");
   return { success: true };

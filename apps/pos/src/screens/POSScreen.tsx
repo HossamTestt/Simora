@@ -265,6 +265,8 @@ export default function POSScreen() {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [undoItem, setUndoItem] = useState<{ variant: Variant; qty: number; price: number } | null>(null);
   const [showPayment, setShowPayment] = useState(false);
   const [showShiftClose, setShowShiftClose] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
@@ -386,19 +388,43 @@ export default function POSScreen() {
 
   useBarcodeScanner(handleBarcodeScan);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 120);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    function onGlobalShortcut(e: KeyboardEvent) {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === 'F4' && items.length > 0 && licenseInfo.isValid) {
+        e.preventDefault();
+        setShowPayment(true);
+      } else if (e.key === 'F8' && items.length > 0 && canDiscount) {
+        e.preventDefault();
+        setShowDiscountModal(true);
+      }
+    }
+    window.addEventListener('keydown', onGlobalShortcut);
+    return () => window.removeEventListener('keydown', onGlobalShortcut);
+  }, [items.length, licenseInfo.isValid, canDiscount]);
+
   const categories = Array.from(new Set(Object.values(categoryMap).filter(Boolean)));
 
   const filtered = variants.filter((v) => {
     const cat = categoryMap[v.product_id] || 'عام';
     if (selectedCategory !== 'ALL' && cat !== selectedCategory) return false;
-    if (!search) return true;
-    const q = search.toLowerCase();
+    if (!debouncedSearch) return true;
+    const q = debouncedSearch.toLowerCase();
     return (
       v.sku.toLowerCase().includes(q) ||
       v.name_snapshot.toLowerCase().includes(q) ||
       (v.barcode ?? '').toLowerCase().includes(q)
     );
   });
+
+  const visibleVariants = filtered.slice(0, 120);
 
   const totals = computedTotals();
 
@@ -540,7 +566,7 @@ export default function POSScreen() {
           overflowY: 'auto', flex: 1,
         }}
       >
-        {filtered.map((v) => {
+        {visibleVariants.map((v) => {
           const price = priceMap[v.product_id] ?? 0;
           const lowOrNeg = v.stock <= 0;
           return (
@@ -626,14 +652,42 @@ export default function POSScreen() {
                   style={{ width: '28px', height: '28px', background: '#3a3a3a', border: 'none', color: '#f5f5f5', cursor: 'pointer', fontSize: '1rem', borderRadius: '2px' }}>
                   +
                 </button>
-                <button onClick={() => removeItem(item.variant.id)}
-                  style={{ width: '28px', height: '28px', background: 'none', border: '1px solid #5a2a2a', color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px' }}>
+                <button
+                  onClick={() => {
+                    setUndoItem({ variant: item.variant, qty: item.qty, price: item.unit_price });
+                    removeItem(item.variant.id);
+                    setTimeout(() => setUndoItem(null), 5000);
+                  }}
+                  style={{ width: '28px', height: '28px', background: 'none', border: '1px solid #5a2a2a', color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px' }}
+                >
                   ×
                 </button>
               </div>
             </div>
           ))
         )}
+      </div>
+
+      {/* Undo Remove Toast */}
+      {undoItem && (
+        <div style={{ padding: '8px 10px', background: '#1e293b', border: '1px solid #1677FF', color: '#e2e8f0', fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '2px' }}>
+          <span>{isAr ? `تم حذف ${undoItem.variant.name_snapshot}` : `Removed ${undoItem.variant.name_snapshot}`}</span>
+          <button
+            type="button"
+            onClick={() => {
+              addItem(undoItem.variant, undoItem.qty, undoItem.price);
+              setUndoItem(null);
+            }}
+            style={{ background: '#1677FF', border: 'none', color: '#fff', padding: '3px 8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', borderRadius: '2px' }}
+          >
+            {isAr ? 'تراجع Undo' : 'Undo'}
+          </button>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Guide */}
+      <div style={{ fontSize: '0.66rem', color: '#666', textAlign: 'center', borderTop: '1px solid #262626', paddingTop: '6px' }}>
+        {isAr ? 'اختصارات: F2 بحث · F4 دفع · F8 خصم' : 'Shortcuts: F2 Scan · F4 Pay · F8 Discount'}
       </div>
 
       {/* Totals */}

@@ -7,6 +7,7 @@ import type { StaffRole } from "@/lib/auth/staff";
 import type { EnabledModules } from "@/lib/settings";
 import type { Lang } from "@/lib/i18n";
 import { logoutAction } from "../actions";
+import Brand911Logo from "@/components/Brand911Logo";
 
 interface AdminNavProps {
   brand: string;
@@ -269,6 +270,24 @@ export default function AdminNav({
         ]
       : []),
     {
+      href: "/admin/branches",
+      label: isAr ? "الفروع وتحويلات المخزون" : "Branches & Transfers",
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+        </svg>
+      ),
+    },
+    {
+      href: "/admin/audit",
+      label: isAr ? "سجل التدقيق والرقابة" : "Security Audit Log",
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      ),
+    },
+    {
       href: "/admin/settings",
       label: isAr ? "إعدادات المتجر والنظام" : "Store Settings",
       icon: (
@@ -348,18 +367,18 @@ export default function AdminNav({
         }`}
       >
         {/* Brand Header */}
-        <div className="h-16 md:h-20 border-b border-line px-6 flex items-center justify-between">
-          <div>
-            <Link href="/admin" className="font-display text-xl tracking-[0.25em] font-medium block">
+        <div className="h-20 border-b border-line px-5 flex items-center justify-between bg-[#0A0A0A] text-white">
+          <div className="min-w-0">
+            <Link href="/admin" className="font-display text-lg tracking-[0.2em] font-semibold block truncate text-[#D4AF37]">
               {brand}
             </Link>
-            <span className="text-[10px] tracking-[0.2em] uppercase text-gold font-semibold">
-              {isAr ? "لوحة الإدارة المتطورة" : "Management Portal"}
-            </span>
+            <div className="mt-1">
+              <Brand911Logo variant="compact" theme="dark" />
+            </div>
           </div>
           <button
             onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1 text-muted hover:text-black"
+            className="lg:hidden p-1 text-stone-400 hover:text-white"
           >
             ✕
           </button>

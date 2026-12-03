@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { barcodeToSVG } from "@/lib/code128";
+import { ean13ToSVG, isValidEan13 } from "@/lib/ean13";
 
 interface LabelVariant {
   id: string;
@@ -8,91 +10,229 @@ interface LabelVariant {
   barcode: string;
   size: string | null;
   color: string | null;
+  stock: number;
+  price: number;
   product_name_en: string;
   product_name_ar: string;
 }
 
-interface BarcodeLabelsProps {
-  variants: LabelVariant[];
-}
+type LabelTemplate = "50x30" | "40x25" | "a4_3x8";
 
-export default function BarcodeLabels({ variants }: BarcodeLabelsProps) {
-  function handlePrint() {
+export default function BarcodeLabels({
+  variants,
+  shopName = "SIMORA",
+}: {
+  variants: LabelVariant[];
+  shopName?: string;
+}) {
+  const [template, setTemplate] = useState<LabelTemplate>("50x30");
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    for (const v of variants) {
+      init[v.id] = Math.max(1, Math.min(20, v.stock > 0 ? v.stock : 1));
+    }
+    return init;
+  });
+  const [search, setSearch] = useState("");
+  const [printHistory, setPrintHistory] = useState<Array<{ time: string; template: string; count: number }>>([]);
+
+  const filtered = variants.filter((v) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      v.product_name_ar.toLowerCase().includes(q) ||
+      v.product_name_en.toLowerCase().includes(q) ||
+      (v.sku || "").toLowerCase().includes(q) ||
+      v.barcode.toLowerCase().includes(q)
+    );
+  });
+
+  const expandedLabels: LabelVariant[] = [];
+  for (const v of filtered) {
+    const qty = Math.max(0, Math.min(200, quantities[v.id] ?? 0));
+    for (let i = 0; i < qty; i++) {
+      expandedLabels.push(v);
+    }
+  }
+
+  function handlePrint(single?: LabelVariant) {
+    if (single) {
+      const prev = { ...quantities };
+      const onlyOne: Record<string, number> = {};
+      for (const v of variants) onlyOne[v.id] = v.id === single.id ? 1 : 0;
+      setQuantities(onlyOne);
+      setTimeout(() => {
+        window.print();
+        setQuantities(prev);
+      }, 100);
+      setPrintHistory((h) => [
+        { time: new Date().toLocaleTimeString("ar-EG"), template, count: 1 },
+        ...h.slice(0, 9),
+      ]);
+      return;
+    }
+
+    setPrintHistory((h) => [
+      { time: new Date().toLocaleTimeString("ar-EG"), template, count: expandedLabels.length },
+      ...h.slice(0, 9),
+    ]);
     window.print();
   }
 
+  function renderBarcodeSvg(code: string) {
+    if (isValidEan13(code)) {
+      return ean13ToSVG(code, { height: template === "40x25" ? 28 : 38, moduleWidth: 1.3 }) || "";
+    }
+    return barcodeToSVG(code, { height: template === "40x25" ? 28 : 38, moduleWidth: 1.3 });
+  }
+
+  const labelSizeStyle =
+    template === "50x30"
+      ? { width: "50mm", height: "30mm" }
+      : template === "40x25"
+      ? { width: "40mm", height: "25mm" }
+      : { width: "63mm", height: "33mm" };
+
   return (
     <>
-      {/* Print-only styles injected via a style tag */}
       <style>{`
         @media print {
           body > * { display: none !important; }
-          #barcode-print-area { display: grid !important; }
-          #print-btn { display: none !important; }
+          #barcode-print-area {
+            display: ${template === "a4_3x8" ? "grid" : "flex"} !important;
+            flex-wrap: wrap !important;
+            grid-template-columns: repeat(3, 1fr) !important;
+            gap: ${template === "a4_3x8" ? "4mm" : "2mm"} !important;
+          }
+          .no-print { display: none !important; }
         }
       `}</style>
 
       <div className="space-y-6">
-        <div className="pb-4 border-b border-line flex items-center justify-between">
+        <div className="no-print pb-4 border-b border-line flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-display tracking-wider">Barcode Label Sheet</h1>
+            <h1 className="text-2xl font-display tracking-wider">طباعة ملصقات الباركود</h1>
             <p className="text-xs text-muted mt-1">
-              {variants.length} label{variants.length !== 1 ? "s" : ""} ready to print
+              {expandedLabels.length} ملصق جاهز للطباعة ({template === "50x30" ? "50×30 مم" : template === "40x25" ? "40×25 مم" : "A4 3×8"})
             </p>
           </div>
-          <button
-            id="print-btn"
-            onClick={handlePrint}
-            className="h-10 px-6 bg-black text-white hover:bg-gold text-xs uppercase tracking-widest font-medium transition-colors flex items-center gap-2"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="6 9 6 2 18 2 18 9" />
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-              <rect x="6" y="14" width="12" height="8" />
-            </svg>
-            Print Labels
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={template}
+              onChange={(e) => setTemplate(e.target.value as LabelTemplate)}
+              className="h-10 px-3 border border-line bg-white text-xs font-medium"
+            >
+              <option value="50x30">ملصق حراري 50×30 مم</option>
+              <option value="40x25">ملصق حراري 40×25 مم</option>
+              <option value="a4_3x8">ورق A4 (3×8 ملصقات)</option>
+            </select>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="بحث بالاسم / SKU / الباركود..."
+              className="h-10 px-3 border border-line bg-white text-xs w-52"
+            />
+            <button
+              onClick={() => handlePrint()}
+              disabled={expandedLabels.length === 0}
+              className="h-10 px-6 bg-black text-white hover:bg-gold text-xs uppercase tracking-widest font-medium transition-colors cursor-pointer disabled:opacity-50"
+            >
+              🖨 طباعة ({expandedLabels.length})
+            </button>
+          </div>
         </div>
 
-        {variants.length === 0 ? (
+        {/* Quantity controls */}
+        {filtered.length > 0 && (
+          <div className="no-print bg-white border border-line p-4 max-h-60 overflow-y-auto">
+            <div className="text-xs font-semibold mb-2">تحديد الكمية لكل صنف (الافتراضي حسب رصيد المخزون):</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+              {filtered.map((v) => (
+                <div key={v.id} className="flex items-center justify-between gap-2 border border-line p-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{v.product_name_ar || v.product_name_en}</div>
+                    <div className="text-[10px] text-muted font-mono truncate">
+                      {v.sku} · {[v.size, v.color].filter(Boolean).join("/")}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={quantities[v.id] ?? 0}
+                      onChange={(e) =>
+                        setQuantities((prev) => ({
+                          ...prev,
+                          [v.id]: Math.max(0, parseInt(e.target.value || "0", 10)),
+                        }))
+                      }
+                      className="w-14 h-7 border border-line text-center font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handlePrint(v)}
+                      title="طباعة ملصق واحد"
+                      className="px-2 h-7 border border-line hover:bg-sand/30 text-[10px] cursor-pointer"
+                    >
+                      1×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Live Print Preview */}
+        {expandedLabels.length === 0 ? (
           <div className="p-12 text-center border border-dashed border-line text-xs text-muted">
-            No variants with barcodes found. Add barcodes to product variants first.
+            لا توجد أصناف محددة للطباعة.
           </div>
         ) : (
           <div
             id="barcode-print-area"
-            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"
+            className={template === "a4_3x8" ? "grid grid-cols-3 gap-3" : "flex flex-wrap gap-3"}
           >
-            {variants.map((v) => {
-              const svgString = barcodeToSVG(v.barcode, { height: 50, moduleWidth: 1.5 });
-              return (
-                <div
-                  key={v.id}
-                  className="border border-line p-3 bg-white flex flex-col items-center gap-1 text-center"
-                >
-                  <div className="font-semibold text-xs leading-tight">{v.product_name_en}</div>
-                  {v.product_name_ar && (
-                    <div className="text-[10px] text-muted font-arabic" dir="rtl">
-                      {v.product_name_ar}
-                    </div>
-                  )}
-                  {(v.size || v.color) && (
-                    <div className="text-[10px] text-stone-500">
-                      {[v.size, v.color].filter(Boolean).join(" / ")}
-                    </div>
-                  )}
-                  {v.sku && (
-                    <div className="text-[10px] font-mono text-muted">{v.sku}</div>
-                  )}
-                  {/* Barcode SVG */}
-                  <div
-                    className="mt-1"
-                    dangerouslySetInnerHTML={{ __html: svgString }}
-                  />
-                  <div className="text-[10px] font-mono tracking-wider">{v.barcode}</div>
+            {expandedLabels.slice(0, 120).map((v, idx) => (
+              <div
+                key={`${v.id}-${idx}`}
+                style={labelSizeStyle}
+                className="border border-line bg-white p-1.5 flex flex-col items-center justify-between text-center overflow-hidden"
+              >
+                <div className="w-full flex items-center justify-between text-[8px] font-bold px-1">
+                  <span>{shopName}</span>
+                  <span className="font-mono">{v.price.toLocaleString()} EGP</span>
                 </div>
-              );
-            })}
+                <div className="font-semibold text-[10px] leading-tight truncate w-full px-1" dir="rtl">
+                  {v.product_name_ar || v.product_name_en}
+                </div>
+                {(v.size || v.color) && (
+                  <div className="text-[8px] text-stone-600">
+                    {[v.size, v.color].filter(Boolean).join(" / ")} {v.sku ? `· ${v.sku}` : ""}
+                  </div>
+                )}
+                <div
+                  className="my-0.5"
+                  dangerouslySetInnerHTML={{ __html: renderBarcodeSvg(v.barcode) }}
+                />
+                <div className="text-[8px] font-mono tracking-widest leading-none">{v.barcode}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {printHistory.length > 0 && (
+          <div className="no-print bg-white border border-line p-4 text-xs">
+            <div className="font-semibold mb-2">سجل الطباعة في هذه الجلسة:</div>
+            <div className="flex flex-wrap gap-3 text-muted">
+              {printHistory.map((h, i) => (
+                <span key={i} className="px-2 py-1 border border-line">
+                  {h.time} · {h.template} · {h.count} ملصق
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>

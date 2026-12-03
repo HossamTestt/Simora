@@ -23,6 +23,26 @@ interface Props {
 type LoginMode = 'email' | 'pin_setup' | 'pin_login';
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '↵'];
+const MAX_PIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 60_000;
+
+function getPinLockState(): { attempts: number; lockedUntil: number } {
+  try {
+    const raw = localStorage.getItem('simora_pos_pin_lock');
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return { attempts: 0, lockedUntil: 0 };
+}
+
+function setPinLockState(attempts: number, lockedUntil: number) {
+  try {
+    localStorage.setItem('simora_pos_pin_lock', JSON.stringify({ attempts, lockedUntil }));
+  } catch {
+    // ignore
+  }
+}
 
 export default function LoginScreen({ onLoginSuccess }: Props) {
   const { setSession, setShift, lang, toggleLang } = useSessionStore();
@@ -222,6 +242,13 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
       }
 
       if (key === '↵') {
+        const lock = getPinLockState();
+        if (lock.lockedUntil > Date.now()) {
+          const secs = Math.ceil((lock.lockedUntil - Date.now()) / 1000);
+          setError(isAr ? `تم قفل المحاولات مؤقتاً (${secs} ثانية)` : `Too many failed attempts. Wait ${secs}s`);
+          setPinInput('');
+          return;
+        }
         if (pinInput.length < 4) {
           setError(t.pinMinError);
           return;
@@ -232,9 +259,21 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
           const allStaff = await db.cashier_sessions.toArray();
           const matched = allStaff.find((s) => s.pin_hash === hashed);
           if (matched) {
+            setPinLockState(0, 0);
             await finalizeLogin(matched);
           } else {
-            setError(t.pinWrongError);
+            const nextAttempts = lock.attempts + 1;
+            if (nextAttempts >= MAX_PIN_ATTEMPTS) {
+              setPinLockState(0, Date.now() + LOCKOUT_MS);
+              setError(
+                isAr
+                  ? 'تم تجاوز الحد الأقصى للمحاولات (5). تم الإقفال لمدة 60 ثانية.'
+                  : 'Max PIN attempts (5) reached. Locked for 60 seconds.'
+              );
+            } else {
+              setPinLockState(nextAttempts, 0);
+              setError(`${t.pinWrongError} (${nextAttempts}/${MAX_PIN_ATTEMPTS})`);
+            }
             setPinInput('');
           }
         } finally {

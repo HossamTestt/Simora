@@ -1,27 +1,37 @@
 import { requireStaff } from "@/lib/auth/staff";
+import { createClient } from "@/lib/supabase/server";
 import ImportManager from "./ImportManager";
 
 export const metadata = {
-  title: "Import Products & Stock | Admin",
+  title: "Import Products & Stock | 911 Systems · Simora",
 };
 
 export default async function ImportPage() {
-  await requireStaff();
+  const session = await requireStaff();
+  const supabase = await createClient();
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-display tracking-wider">Import Products & Stock</h1>
-        <p className="text-xs text-muted mt-1">
-          Upload CSV files to bulk import products & variants, or set opening stock levels.
-        </p>
-      </div>
+  let batches: Array<{
+    id: string;
+    file_name: string;
+    total_rows: number;
+    imported_count: number;
+    auto_completed_count: number;
+    rejected_count: number;
+    status: string;
+    created_at: string;
+  }> = [];
 
-      {/* Import Manager Client Component */}
-      <div className="bg-white border border-line p-6">
-        <ImportManager />
-      </div>
-    </div>
-  );
+  try {
+    const { data } = await supabase
+      .from("import_batches")
+      .select("id, file_name, total_rows, imported_count, auto_completed_count, rejected_count, status, created_at")
+      .eq("tenant_id", session.tenantId)
+      .order("created_at", { ascending: false })
+      .limit(15);
+    if (data) batches = data;
+  } catch {
+    // import_batches pending phase10 migration
+  }
+
+  return <ImportManager initialBatches={batches} />;
 }

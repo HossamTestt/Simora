@@ -4,6 +4,16 @@ import { Badge } from '../ui/Badge';
 import { flushOutbox, getPendingCount } from '../../lib/sync/syncEngine';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getPOSText } from '../../lib/i18n';
+import { Brand911Logo } from '../ui/Brand911Logo';
+import db from '../../lib/db/schema';
+
+interface OutboxEntry {
+  id: string;
+  type: string;
+  attempts: number;
+  created_at: string;
+  last_error?: string;
+}
 
 interface POSLayoutProps {
   left: React.ReactNode;
@@ -15,6 +25,12 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const { cashier, shift, isOnline, lang, toggleLang } = useSessionStore();
   const t = getPOSText(lang);
   const [pendingCount, setPendingCount] = useState(0);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(
+    () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_last_sync') : null)
+  );
+  const [showOutboxModal, setShowOutboxModal] = useState(false);
+  const [outboxItems, setOutboxItems] = useState<OutboxEntry[]>([]);
+  const [showAboutModal, setShowAboutModal] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [schemaError, setSchemaError] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -66,6 +82,16 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     try {
       const res = await flushOutbox();
       setPendingCount(res.pendingRemaining);
+      if (!res.error && res.failed === 0) {
+        const nowStr = new Date().toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setLastSyncAt(nowStr);
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('simora_pos_last_sync', nowStr);
+        }
+      }
       if (res.schemaIncompatible) {
         setSchemaError(true);
       }
@@ -141,8 +167,8 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     display: 'flex',
     flexDirection: 'column',
     height: '100vh',
-    background: '#1a1a1a',
-    color: '#f5f5f5',
+    background: '#0A0A0A',
+    color: '#F5F5F7',
   };
 
   const headerStyle: React.CSSProperties = {
@@ -150,9 +176,9 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: '8px 16px',
-    background: '#242424',
-    borderBottom: '1px solid #3a3a3a',
-    height: '48px',
+    background: '#151515',
+    borderBottom: '1px solid #2A2A2E',
+    height: '52px',
     flexShrink: 0,
   };
 
@@ -221,19 +247,42 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
       {/* Header */}
       <header style={headerStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ color: '#c9a96e', fontWeight: 700, fontSize: '1.125rem' }}>
+          <Brand911Logo variant="compact" theme="dark" />
+          <span style={{ color: '#555' }}>|</span>
+          <span style={{ color: '#D4AF37', fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.08em' }}>
             SIMORA POS
           </span>
           {shift && <Badge color="gold">Shift #{shift.id.slice(0, 8)}</Badge>}
+          {lastSyncAt && (
+            <span style={{ fontSize: '0.7rem', color: '#888' }}>
+              {lang === 'ar' ? `آخر مزامنة: ${lastSyncAt}` : `Last sync: ${lastSyncAt}`}
+            </span>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <button
             type="button"
+            onClick={() => setShowAboutModal(true)}
+            title="911 Systems · Simora POS"
+            style={{
+              background: '#1E1E22',
+              border: '1px solid #333',
+              color: '#aaa',
+              padding: '4px 8px',
+              fontSize: '0.72rem',
+              cursor: 'pointer',
+              borderRadius: '2px',
+            }}
+          >
+            ℹ
+          </button>
+          <button
+            type="button"
             onClick={toggleLang}
             style={{
-              background: '#2e2e2e',
-              border: '1px solid #3a3a3a',
-              color: '#c9a96e',
+              background: '#1E1E22',
+              border: '1px solid #333',
+              color: '#D4AF37',
               padding: '4px 8px',
               fontSize: '0.72rem',
               fontWeight: 700,
@@ -244,9 +293,19 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
             {lang === 'ar' ? 'EN' : 'عربي'}
           </button>
           {pendingCount > 0 && (
-            <Badge color="gold">
-              ⏳ {pendingCount} {t.pendingSync}
-            </Badge>
+            <button
+              type="button"
+              onClick={async () => {
+                const list = await db.outbox.toArray();
+                setOutboxItems(list);
+                setShowOutboxModal(true);
+              }}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+            >
+              <Badge color="gold">
+                ⏳ {pendingCount} {t.pendingSync}
+              </Badge>
+            </button>
           )}
           {(!isSupabaseConfigured || !isAuthed) && (
             <button
@@ -373,6 +432,110 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Pending / Failed Sync Diagnostics Modal */}
+      {showOutboxModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1250,
+          }}
+        >
+          <div
+            style={{
+              background: '#151515', border: '1px solid #2A2A2E', padding: '24px',
+              width: '520px', maxWidth: '94vw', maxHeight: '80vh', overflowY: 'auto',
+              borderRadius: '4px', direction: lang === 'ar' ? 'rtl' : 'ltr',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <span style={{ color: '#D4AF37', fontWeight: 700, fontSize: '1rem' }}>
+                {lang === 'ar' ? 'العمليات المعلقة بانتظار المزامنة' : 'Pending & Failed Sync Queue'}
+              </span>
+              <button
+                onClick={() => setShowOutboxModal(false)}
+                style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer', fontSize: '1rem' }}
+              >
+                ✕
+              </button>
+            </div>
+            {outboxItems.length === 0 ? (
+              <div style={{ color: '#4ade80', fontSize: '0.85rem', padding: '20px 0', textAlign: 'center' }}>
+                {lang === 'ar' ? '✓ جميع العمليات تمت مزامنتها بالكامل.' : '✓ All operations synced.'}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {outboxItems.map((it) => (
+                  <div key={it.id} style={{ padding: '10px', background: '#0A0A0A', border: '1px solid #2A2A2E', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#F2D675', fontWeight: 600 }}>
+                      <span>{it.type.toUpperCase()}</span>
+                      <span>{new Date(it.created_at).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-EG')}</span>
+                    </div>
+                    <div style={{ color: '#aaa', marginTop: '4px' }}>
+                      {lang === 'ar' ? `محاولات: ${it.attempts}` : `Attempts: ${it.attempts}`}
+                    </div>
+                    {it.last_error && (
+                      <div style={{ color: '#f87171', marginTop: '4px' }}>
+                        {lang === 'ar' ? `سبب التأخير: ${it.last_error}` : `Error: ${it.last_error}`}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                onClick={async () => {
+                  await handleSyncNow();
+                  const list = await db.outbox.toArray();
+                  setOutboxItems(list);
+                }}
+                disabled={!isOnline || syncing}
+                style={{ padding: '8px 16px', background: '#D4AF37', border: 'none', color: '#0A0A0A', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {syncing ? t.syncing : t.syncNow}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* About 911 Systems Modal */}
+      {showAboutModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1250,
+          }}
+        >
+          <div
+            style={{
+              background: '#151515', border: '1px solid #D4AF37', padding: '28px',
+              width: '380px', maxWidth: '92vw', borderRadius: '4px', textAlign: 'center',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
+              <Brand911Logo variant="horizontal" theme="dark" showDescriptor />
+            </div>
+            <div style={{ color: '#F2D675', fontWeight: 700, fontSize: '1.1rem', marginBottom: '4px' }}>
+              Simora POS
+            </div>
+            <div style={{ color: '#aaa', fontSize: '0.8rem', marginBottom: '14px' }}>
+              Smart Systems. Bigger Possibilities.
+            </div>
+            <div style={{ color: '#777', fontSize: '0.72rem', borderTop: '1px solid #2A2A2E', paddingTop: '12px', marginBottom: '16px' }}>
+              Version 0.1.0 · Publisher: 911 Systems
+              <br />
+              © 2026 911 Systems. All rights reserved.
+            </div>
+            <button
+              onClick={() => setShowAboutModal(false)}
+              style={{ padding: '8px 24px', background: '#D4AF37', border: 'none', color: '#0A0A0A', fontWeight: 700, cursor: 'pointer' }}
+            >
+              OK
+            </button>
+          </div>
         </div>
       )}
     </div>

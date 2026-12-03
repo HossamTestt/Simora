@@ -3,6 +3,7 @@ import LoginForm from "./LoginForm";
 import { getStaffSession } from "@/lib/auth/staff";
 import { getLang } from "@/lib/lang";
 import { redirect } from "next/navigation";
+import Brand911Logo from "@/components/Brand911Logo";
 
 export default async function AdminLoginPage({
   searchParams,
@@ -25,9 +26,9 @@ export default async function AdminLoginPage({
     <div className="min-h-screen bg-sand/30 flex items-center justify-center p-4" dir={isAr ? "rtl" : "ltr"}>
       <div className="w-full max-w-md bg-white border border-line p-8 md:p-10 shadow-sm">
         <div className="text-center mb-8">
-          <span className="text-xs uppercase tracking-[0.3em] text-muted block mb-2">
-            {isAr ? "مركز التحكم" : "Control Center"}
-          </span>
+          <div className="flex justify-center mb-4">
+            <Brand911Logo variant="horizontal" theme="light" showDescriptor />
+          </div>
           <h1 className="font-display text-3xl tracking-[0.2em]">{s.brand}</h1>
           <p className="text-xs text-muted mt-2">
             {isAr ? "دخول مقصور على الموظفين المصرح لهم فقط" : "Restricted access for authorized personnel only"}
@@ -40,6 +41,9 @@ export default async function AdminLoginPage({
           {isAr
             ? "التسجيل العام معطل. تواصل مع مالك المتجر للحصول على بيانات الدخول."
             : "Public signup is disabled. Contact your store owner to provision staff credentials."}
+          <div className="mt-2 text-[10px] text-stone-400">
+            © 2026 911 Systems. All rights reserved.
+          </div>
         </div>
       </div>
     </div>

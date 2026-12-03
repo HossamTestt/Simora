@@ -1,6 +1,8 @@
 {
   "name": "@simora/pos",
   "version": "0.1.0",
+  "description": "Simora POS — Commercial Retail Point of Sale by 911 Systems",
+  "author": "911 Systems",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",

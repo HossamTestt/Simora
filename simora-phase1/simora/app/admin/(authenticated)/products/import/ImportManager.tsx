@@ -1,449 +1,465 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
-import { importProductsAction, importOpeningStockAction } from "./actions";
-import type { ParsedRow, StockRow } from "./actions";
+import { useState, useRef } from "react";
+import * as XLSX from "xlsx";
+import {
+  importProductsBatchAction,
+  undoImportBatchAction,
+  type ParsedRow,
+} from "./actions";
+import {
+  detectColumnMapping,
+  validateAndNormalizeRows,
+  type CanonicalImportField,
+  type NormalizedImportRow,
+} from "@/lib/import-parser";
 
-// ─── RFC 4180 CSV Parser ─────────────────────────────────────────────────────
-function parseCSV(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  // Normalise line endings
-  const s = text.replace(/\r\n?/g, "\n").trimEnd();
+interface ImportBatchRecord {
+  id: string;
+  file_name: string;
+  total_rows: number;
+  imported_count: number;
+  auto_completed_count: number;
+  rejected_count: number;
+  status: string;
+  created_at: string;
+}
 
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (s[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else {
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ",") {
-        row.push(field);
-        field = "";
-      } else if (ch === "\n") {
-        row.push(field);
-        field = "";
-        rows.push(row);
-        row = [];
-      } else {
-        field += ch;
-      }
+const FIELD_LABELS: Array<{ key: CanonicalImportField; label: string; required?: boolean }> = [
+  { key: "name_ar", label: "اسم المنتج (عربي) *", required: true },
+  { key: "name_en", label: "اسم المنتج (إنجليزي)" },
+  { key: "price", label: "سعر البيع *", required: true },
+  { key: "sale_price", label: "سعر العرض" },
+  { key: "cost_price", label: "سعر التكلفة" },
+  { key: "category", label: "القسم / الفئة" },
+  { key: "size", label: "المقاس" },
+  { key: "color", label: "اللون" },
+  { key: "stock", label: "الكمية / الرصيد" },
+  { key: "sku", label: "SKU" },
+  { key: "barcode", label: "الباركود (EAN-13)" },
+];
+
+const BATCH_SIZE = 100;
+
+export default function ImportManager({
+  initialBatches = [],
+}: {
+  initialBatches?: ImportBatchRecord[];
+}) {
+  const [fileName, setFileName] = useState("");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([]);
+  const [mapping, setMapping] = useState<Partial<Record<CanonicalImportField, string>>>({});
+  const [validated, setValidated] = useState<NormalizedImportRow[]>([]);
+  const [batches, setBatches] = useState<ImportBatchRecord[]>(initialBatches);
+
+  const [importing, setImporting] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const cancelledRef = useRef(false);
+
+  const [progress, setProgress] = useState({ done: 0, total: 0, imported: 0, errors: [] as string[] });
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    setStatusMsg(null);
+    setProgress({ done: 0, total: 0, imported: 0, errors: [] });
+
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array", raw: false });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: "" });
+
+    if (json.length === 0) {
+      setStatusMsg("الملف فارغ أو لا يحتوي على صفوف صالحة.");
+      return;
+    }
+
+    const detectedHeaders = Object.keys(json[0]);
+    const autoMap = detectColumnMapping(detectedHeaders);
+    setHeaders(detectedHeaders);
+    setRawRows(json.slice(0, 10000)); // cap at 10,000 rows safely
+    setMapping(autoMap);
+    setValidated(validateAndNormalizeRows(json.slice(0, 10000), autoMap));
+  }
+
+  function updateMapping(field: CanonicalImportField, col: string) {
+    const next = { ...mapping, [field]: col || undefined };
+    setMapping(next);
+    if (rawRows.length > 0) {
+      setValidated(validateAndNormalizeRows(rawRows, next));
     }
   }
-  row.push(field);
-  if (row.some((f) => f !== "")) rows.push(row);
 
-  return rows;
-}
+  const readyRows = validated.filter((r) => r.status === "ready");
+  const autoRows = validated.filter((r) => r.status === "auto_completed");
+  const rejectedRows = validated.filter((r) => r.status === "rejected");
+  const validToImport = [...readyRows, ...autoRows];
 
-function csvToObjects(raw: string[][]): Record<string, string>[] {
-  if (raw.length < 2) return [];
-  // Strip UTF-8 BOM from first header cell
-  const headers = raw[0].map((h, i) =>
-    i === 0 ? h.replace(/^\uFEFF/, "").trim() : h.trim()
-  );
-  return raw.slice(1).map((row) => {
-    const obj: Record<string, string> = {};
-    headers.forEach((h, i) => {
-      obj[h] = (row[i] ?? "").trim();
-    });
-    return obj;
-  });
-}
-
-// ─── Validation ───────────────────────────────────────────────────────────────
-interface ProductValidated {
-  row: Record<string, string>;
-  parsed: ParsedRow | null;
-  errors: string[];
-}
-
-function validateProducts(objects: Record<string, string>[]): ProductValidated[] {
-  const skuSeen = new Map<string, number>();
-  return objects.map((row, idx) => {
-    const errors: string[] = [];
-
-    const name_en = row["product_name_en"]?.trim() || "";
-    const priceStr = row["price"]?.trim() || "";
-    const sku = row["sku"]?.trim() || "";
-
-    if (!name_en) errors.push("product_name_en is required");
-
-    const price = parseFloat(priceStr);
-    if (!priceStr || isNaN(price) || price <= 0) errors.push("price must be a number > 0");
-
-    if (!sku) {
-      errors.push("sku is required");
-    } else {
-      const existing = skuSeen.get(sku);
-      if (existing !== undefined) {
-        errors.push(`sku "${sku}" duplicated (first at row ${existing + 1})`);
-      } else {
-        skuSeen.set(sku, idx);
-      }
-    }
-
-    if (errors.length > 0) return { row, parsed: null, errors };
-
-    const salePriceStr = row["sale_price"]?.trim();
-    const costPriceStr = row["cost_price"]?.trim();
-    const stockStr = row["stock"]?.trim();
-
-    return {
-      row,
-      parsed: {
-        product_name_en: name_en,
-        product_name_ar: row["product_name_ar"]?.trim() || undefined,
-        category_slug: row["category_slug"]?.trim() || undefined,
-        price,
-        sale_price: salePriceStr ? parseFloat(salePriceStr) : null,
-        cost_price: costPriceStr ? parseFloat(costPriceStr) : null,
-        sku,
-        barcode: row["barcode"]?.trim() || undefined,
-        size: row["size"]?.trim() || undefined,
-        color: row["color"]?.trim() || undefined,
-        stock: stockStr ? parseInt(stockStr, 10) : 0,
-      },
-      errors: [],
-    };
-  });
-}
-
-interface StockValidated {
-  row: Record<string, string>;
-  parsed: StockRow | null;
-  errors: string[];
-}
-
-function validateStock(objects: Record<string, string>[]): StockValidated[] {
-  return objects.map((row) => {
-    const errors: string[] = [];
-
-    const variant_id = row["variant_id"]?.trim() || "";
-    const sku = row["sku"]?.trim() || "";
-    const new_stock_str = row["new_stock"]?.trim() || "";
-
-    if (!variant_id && !sku) errors.push("variant_id or sku is required");
-
-    const new_stock = parseInt(new_stock_str, 10);
-    if (!new_stock_str || isNaN(new_stock) || new_stock < 0)
-      errors.push("new_stock must be an integer >= 0");
-
-    if (errors.length > 0) return { row, parsed: null, errors };
-
-    return {
-      row,
-      parsed: {
-        variant_id: variant_id || undefined,
-        sku: sku || undefined,
-        new_stock,
-        reason: row["reason"]?.trim() || "CSV import",
-      },
-      errors: [],
-    };
-  });
-}
-
-// ─── Component ────────────────────────────────────────────────────────────────
-type TabId = "products" | "stock";
-
-export default function ImportManager() {
-  const [tab, setTab] = useState<TabId>("products");
-  const [fileName, setFileName] = useState("");
-  const [productValidated, setProductValidated] = useState<ProductValidated[]>([]);
-  const [stockValidated, setStockValidated] = useState<StockValidated[]>([]);
-  const [status, setStatus] = useState<{ type: "idle" | "success" | "error"; message: string }>({
-    type: "idle",
-    message: "",
-  });
-  const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const reset = () => {
-    setFileName("");
-    setProductValidated([]);
-    setStockValidated([]);
-    setStatus({ type: "idle", message: "" });
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
-
-  const handleTabChange = (t: TabId) => {
-    setTab(t);
-    reset();
-  };
-
-  const handleFile = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      setFileName(file.name);
-      setStatus({ type: "idle", message: "" });
-
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const text = ev.target?.result as string;
-        const rawRows = parseCSV(text);
-        const objects = csvToObjects(rawRows);
-
-        if (tab === "products") {
-          setProductValidated(validateProducts(objects));
-          setStockValidated([]);
-        } else {
-          setStockValidated(validateStock(objects));
-          setProductValidated([]);
-        }
-      };
-      reader.readAsText(file, "utf-8");
-    },
-    [tab]
-  );
-
-  const productErrors = productValidated.some((r) => r.errors.length > 0);
-  const stockErrors = stockValidated.some((r) => r.errors.length > 0);
-  const hasPreview =
-    tab === "products" ? productValidated.length > 0 : stockValidated.length > 0;
-  const hasErrors = tab === "products" ? productErrors : stockErrors;
-  const canImport = hasPreview && !hasErrors && !importing;
-
-  const handleImport = async () => {
+  async function startImport() {
+    if (validToImport.length === 0) return;
     setImporting(true);
-    setStatus({ type: "idle", message: "" });
-    try {
-      if (tab === "products") {
-        const rows = productValidated
-          .map((v) => v.parsed)
-          .filter((p): p is ParsedRow => p !== null);
-        const result = await importProductsAction(rows);
-        if (result.success) {
-          setStatus({ type: "success", message: `✓ Imported ${result.imported} variant(s) successfully.` });
-        } else {
-          setStatus({
-            type: "error",
-            message: `Imported ${result.imported}, but ${result.errors.length} error(s):\n${result.errors.join("\n")}`,
-          });
-        }
-      } else {
-        const rows = stockValidated
-          .map((v) => v.parsed)
-          .filter((p): p is StockRow => p !== null);
-        const result = await importOpeningStockAction(rows);
-        if (result.success) {
-          setStatus({ type: "success", message: `✓ Updated stock for ${result.imported} variant(s).` });
-        } else {
-          setStatus({
-            type: "error",
-            message: `Updated ${result.imported}, but ${result.errors.length} error(s):\n${result.errors.join("\n")}`,
-          });
-        }
-      }
-    } catch (err) {
-      setStatus({
-        type: "error",
-        message: err instanceof Error ? err.message : "Unexpected error during import",
-      });
-    } finally {
-      setImporting(false);
-    }
-  };
+    setPaused(false);
+    pausedRef.current = false;
+    cancelledRef.current = false;
+    setStatusMsg(null);
 
-  // Preview columns for products
-  const productPreviewCols = [
-    "product_name_en",
-    "product_name_ar",
-    "sku",
-    "price",
-    "size",
-    "color",
-    "stock",
-  ];
-  // Preview columns for stock
-  const stockPreviewCols = ["variant_id", "sku", "new_stock", "reason"];
+    const batchId = crypto.randomUUID();
+    const total = validToImport.length;
+    let done = 0;
+    let totalImported = 0;
+    const allErrors: string[] = [];
+
+    setProgress({ done: 0, total, imported: 0, errors: [] });
+
+    for (let start = 0; start < total; start += BATCH_SIZE) {
+      while (pausedRef.current && !cancelledRef.current) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (cancelledRef.current) break;
+
+      const slice = validToImport.slice(start, start + BATCH_SIZE);
+      const payload: ParsedRow[] = slice.map((r) => ({
+        product_name_ar: r.name_ar,
+        product_name_en: r.name_en,
+        category_slug: r.category,
+        price: r.price,
+        sale_price: r.sale_price,
+        cost_price: r.cost_price,
+        sku: r.sku || undefined,
+        barcode: r.barcode || undefined,
+        size: r.size,
+        color: r.color,
+        stock: r.stock,
+      }));
+
+      const res = await importProductsBatchAction(payload, {
+        fileName: fileName || "import.xlsx",
+        batchId,
+      });
+
+      done += slice.length;
+      totalImported += res.imported;
+      if (res.errors.length > 0) allErrors.push(...res.errors);
+      setProgress({ done, total, imported: totalImported, errors: [...allErrors] });
+    }
+
+    setImporting(false);
+    setStatusMsg(
+      cancelledRef.current
+        ? `تم إيقاف الاستيراد مؤقتاً بعد معالجة ${done} صف (تم حفظ ${totalImported} منتج).`
+        : `✓ اكتمل الاستيراد: تم حفظ ${totalImported} صنف بنجاح عبر سجل حركات المخزون.`
+    );
+
+    if (!cancelledRef.current) {
+      setBatches((prev) => [
+        {
+          id: batchId,
+          file_name: fileName || "import.xlsx",
+          total_rows: validated.length,
+          imported_count: totalImported,
+          auto_completed_count: autoRows.length,
+          rejected_count: rejectedRows.length + allErrors.length,
+          status: allErrors.length > 0 ? "partial" : "completed",
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
+  }
+
+  function downloadTemplate() {
+    const ws = XLSX.utils.json_to_sheet([
+      {
+        "اسم المنتج": "تيشيرت قطن أوفر سايز",
+        "الاسم بالانجليزي": "Oversized Cotton T-Shirt",
+        "القسم": "تيشيرتات",
+        "سعر البيع": 450,
+        "سعر التكلفة": 220,
+        "المقاس": "L",
+        "اللون": "أسود",
+        "الكمية": 25,
+        "SKU": "",
+        "الباركود": "",
+      },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Products");
+    XLSX.writeFile(wb, "simora-import-template.xlsx");
+  }
+
+  function downloadRejectedCsv() {
+    if (rejectedRows.length === 0) return;
+    const rows = rejectedRows.map((r) => ({
+      Row: r.rowIndex,
+      Name: r.name_ar || r.name_en,
+      Price: r.price,
+      SKU: r.sku,
+      Barcode: r.barcode,
+      Errors: r.errors.join(" | "),
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Rejected");
+    XLSX.writeFile(wb, `rejected-rows-${Date.now()}.csv`);
+  }
+
+  async function handleUndoBatch(batchId: string) {
+    if (!confirm("هل تريد التراجع الآمن عن هذه الدفعة؟ سيتم تسجيل حركات مخزون عكسية (Compensating Movements).")) {
+      return;
+    }
+    const res = await undoImportBatchAction(batchId);
+    if (res.ok) {
+      setBatches((prev) => prev.map((b) => (b.id === batchId ? { ...b, status: "undone" } : b)));
+      setStatusMsg(`✓ تم التراجع الآمن وعكس ${res.reversed} حركة مخزون.`);
+    } else {
+      setStatusMsg(`خطأ في التراجع: ${res.error}`);
+    }
+  }
 
   return (
     <div className="space-y-6">
-      {/* Tabs */}
-      <div className="border-b border-line flex gap-0">
-        {(["products", "stock"] as TabId[]).map((t) => (
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-line">
+        <div>
+          <h1 className="text-2xl font-display tracking-wider">استيراد وتصدير المنتجات والمخزون</h1>
+          <p className="text-xs text-muted mt-1">
+            يدعم XLSX / XLS / CSV حتى 10,000 صف · معالجة دفعية ذكية · توليد تلقائي للـ SKU و EAN-13
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
           <button
-            key={t}
-            onClick={() => handleTabChange(t)}
-            className={`px-6 py-2.5 text-xs uppercase tracking-wider font-medium transition-colors border-b-2 ${
-              tab === t
-                ? "border-black text-black"
-                : "border-transparent text-muted hover:text-black"
-            }`}
+            type="button"
+            onClick={downloadTemplate}
+            className="px-4 py-2 text-xs border border-line bg-white hover:bg-sand/30 font-medium cursor-pointer"
           >
-            {t === "products" ? "Products & Variants" : "Opening Stock"}
+            ⬇ تحميل قالب Excel عربي
           </button>
-        ))}
-      </div>
-
-      {/* Instructions */}
-      <div className="bg-sand/30 border border-line p-4 text-xs text-stone-700 space-y-1">
-        {tab === "products" ? (
-          <>
-            <p className="font-semibold mb-2">Products & Variants CSV format:</p>
-            <p>
-              <span className="font-mono bg-white px-1">Required columns:</span>{" "}
-              product_name_en, price, sku
-            </p>
-            <p>
-              <span className="font-mono bg-white px-1">Optional columns:</span>{" "}
-              product_name_ar, category_slug, sale_price, cost_price, barcode, size, color, stock
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="font-semibold mb-2">Opening Stock CSV format:</p>
-            <p>
-              <span className="font-mono bg-white px-1">Required columns:</span>{" "}
-              variant_id OR sku, new_stock
-            </p>
-            <p>
-              <span className="font-mono bg-white px-1">Optional columns:</span> reason
-            </p>
-          </>
-        )}
+          <a
+            href="/api/admin/export/catalog"
+            className="px-4 py-2 text-xs border border-line bg-white hover:bg-sand/30 font-medium"
+          >
+            ⬇ تصدير الكتالوج
+          </a>
+          <a
+            href="/api/admin/export/stock"
+            className="px-4 py-2 text-xs border border-line bg-white hover:bg-sand/30 font-medium"
+          >
+            ⬇ شيت جرد المخزون
+          </a>
+        </div>
       </div>
 
       {/* File Upload */}
-      <div>
-        <label className="block text-[11px] uppercase tracking-wider text-muted mb-2">
-          Select CSV File
+      <div className="bg-white border border-line p-6 space-y-4">
+        <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
+          1. اختر ملف Excel أو CSV
         </label>
-        <div className="flex items-center gap-3">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv"
-            onChange={handleFile}
-            className="block text-xs text-stone-700 file:mr-3 file:py-2 file:px-4 file:border-0 file:text-xs file:font-medium file:bg-black file:text-white hover:file:bg-gold file:transition-colors file:cursor-pointer"
-          />
-          {fileName && (
-            <span className="text-xs text-muted font-mono truncate max-w-[200px]">{fileName}</span>
-          )}
-        </div>
+        <input
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={handleFileSelect}
+          className="block w-full text-xs text-stone-700 file:me-4 file:py-2 file:px-4 file:border file:border-line file:bg-black file:text-white file:text-xs file:cursor-pointer"
+        />
+        <p className="text-[11px] text-muted">
+          الحقول الإلزامية فقط: <strong>اسم المنتج</strong> و<strong>سعر البيع</strong>. باقي الحقول (SKU، الباركود، القسم، المقاس، اللون، الكمية) تُستكمل تلقائياً بأمان.
+        </p>
       </div>
 
-      {/* Status Message */}
-      {status.type !== "idle" && (
-        <div
-          className={`p-4 text-xs whitespace-pre-line border ${
-            status.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-rose-50 text-rose-800 border-rose-200"
-          }`}
-        >
-          {status.message}
+      {/* Column Mapping */}
+      {headers.length > 0 && (
+        <div className="bg-white border border-line p-6 space-y-4">
+          <h2 className="text-sm font-semibold">2. مطابقة الأعمدة (تم الكشف التلقائي)</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {FIELD_LABELS.map((f) => (
+              <div key={f.key}>
+                <label className="block text-[11px] text-muted mb-1">{f.label}</label>
+                <select
+                  value={mapping[f.key] || ""}
+                  onChange={(e) => updateMapping(f.key, e.target.value)}
+                  className="w-full h-9 px-2 border border-line text-xs bg-white"
+                >
+                  <option value="">-- غير مربوط --</option>
+                  {headers.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
-      {/* Preview Table */}
-      {hasPreview && (
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs uppercase tracking-wider font-semibold">
-              Preview (first 10 rows)
-            </h3>
-            <span className="text-xs text-muted">
-              {tab === "products" ? productValidated.length : stockValidated.length} row(s) parsed
-              {hasErrors && (
-                <span className="ml-2 text-rose-600 font-medium">
-                  —{" "}
-                  {tab === "products"
-                    ? productValidated.filter((r) => r.errors.length > 0).length
-                    : stockValidated.filter((r) => r.errors.length > 0).length}{" "}
-                  with errors
-                </span>
-              )}
-            </span>
+      {/* Dry-run Preview */}
+      {validated.length > 0 && (
+        <div className="bg-white border border-line p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">3. معاينة الفحص المسبق (Dry-Run)</h2>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
+                جاهز: {readyRows.length}
+              </span>
+              <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                سيُستكمل تلقائياً: {autoRows.length}
+              </span>
+              <span className="px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200 font-medium">
+                مرفوض: {rejectedRows.length}
+              </span>
+            </div>
           </div>
 
-          <div className="border border-line overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-sand/20 border-b border-line text-[10px] uppercase tracking-wider text-muted">
-                  <th className="py-2 px-3 text-start font-semibold w-8">#</th>
-                  {(tab === "products" ? productPreviewCols : stockPreviewCols).map((col) => (
-                    <th key={col} className="py-2 px-3 text-start font-semibold">
-                      {col}
-                    </th>
-                  ))}
-                  <th className="py-2 px-3 text-start font-semibold">Errors</th>
+          {rejectedRows.length > 0 && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+              <span>يوجد {rejectedRows.length} صف مرفوض (لن يوقف استيراد باقي الصفوف السليمة).</span>
+              <button
+                type="button"
+                onClick={downloadRejectedCsv}
+                className="px-3 py-1 bg-rose-700 text-white text-xs cursor-pointer"
+              >
+                ⬇ تحميل الصفوف المرفوضة وأسبابها
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto max-h-72 border border-line">
+            <table className="w-full text-xs text-start">
+              <thead className="bg-sand/30 border-b border-line sticky top-0">
+                <tr>
+                  <th className="p-2 text-start">#</th>
+                  <th className="p-2 text-start">المنتج</th>
+                  <th className="p-2 text-start">السعر</th>
+                  <th className="p-2 text-start">SKU</th>
+                  <th className="p-2 text-start">الكمية</th>
+                  <th className="p-2 text-start">الحالة</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {tab === "products"
-                  ? productValidated.slice(0, 10).map((v, i) => (
-                      <tr
-                        key={i}
-                        className={v.errors.length > 0 ? "bg-rose-50" : "hover:bg-sand/10"}
-                      >
-                        <td className="py-2 px-3 text-muted font-mono">{i + 1}</td>
-                        {productPreviewCols.map((col) => (
-                          <td key={col} className="py-2 px-3 font-mono whitespace-nowrap">
-                            {v.row[col] ?? "—"}
-                          </td>
-                        ))}
-                        <td className="py-2 px-3 text-rose-700">
-                          {v.errors.length > 0 ? v.errors.join("; ") : ""}
-                        </td>
-                      </tr>
-                    ))
-                  : stockValidated.slice(0, 10).map((v, i) => (
-                      <tr
-                        key={i}
-                        className={v.errors.length > 0 ? "bg-rose-50" : "hover:bg-sand/10"}
-                      >
-                        <td className="py-2 px-3 text-muted font-mono">{i + 1}</td>
-                        {stockPreviewCols.map((col) => (
-                          <td key={col} className="py-2 px-3 font-mono whitespace-nowrap">
-                            {v.row[col] ?? "—"}
-                          </td>
-                        ))}
-                        <td className="py-2 px-3 text-rose-700">
-                          {v.errors.length > 0 ? v.errors.join("; ") : ""}
-                        </td>
-                      </tr>
-                    ))}
+                {validated.slice(0, 50).map((r) => (
+                  <tr key={r.rowIndex}>
+                    <td className="p-2 font-mono">{r.rowIndex}</td>
+                    <td className="p-2">{r.name_ar || "—"}</td>
+                    <td className="p-2 font-mono">{r.price}</td>
+                    <td className="p-2 font-mono">{r.sku || "(تلقائي)"}</td>
+                    <td className="p-2 font-mono">{r.stock}</td>
+                    <td className="p-2">
+                      {r.status === "ready" && <span className="text-emerald-700 font-semibold">جاهز</span>}
+                      {r.status === "auto_completed" && (
+                        <span className="text-amber-700">تلقائي ({r.autoCompletedFields.join(", ")})</span>
+                      )}
+                      {r.status === "rejected" && (
+                        <span className="text-rose-700">{r.errors.join("؛ ")}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Progress & Actions */}
+          {progress.total > 0 && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span>التقدم: {progress.done} / {progress.total}</span>
+                <span>تم استيراد: {progress.imported}</span>
+              </div>
+              <div className="w-full h-2 bg-stone-200">
+                <div
+                  className="h-2 bg-black transition-all"
+                  style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {statusMsg && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+              {statusMsg}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={importing || validToImport.length === 0}
+              onClick={startImport}
+              className="px-6 py-2.5 bg-black text-white text-xs font-semibold hover:bg-gold disabled:opacity-50 cursor-pointer"
+            >
+              {importing ? "جارٍ الاستيراد..." : `بدء استيراد ${validToImport.length} صنف`}
+            </button>
+            {importing && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pausedRef.current = !pausedRef.current;
+                    setPaused(pausedRef.current);
+                  }}
+                  className="px-4 py-2.5 border border-line text-xs cursor-pointer"
+                >
+                  {paused ? "▶ استئناف" : "⏸ إيقاف مؤقت"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelledRef.current = true;
+                  }}
+                  className="px-4 py-2.5 border border-rose-300 text-rose-700 text-xs cursor-pointer"
+                >
+                  ✖ إلغاء
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Import History */}
+      {batches.length > 0 && (
+        <div className="bg-white border border-line p-6 space-y-3">
+          <h2 className="text-sm font-semibold">سجل دفعات الاستيراد والتراجع الآمن</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-start">
+              <thead className="bg-sand/30 border-b border-line">
+                <tr>
+                  <th className="p-2 text-start">الملف</th>
+                  <th className="p-2 text-start">تم استيراده</th>
+                  <th className="p-2 text-start">مرفوض</th>
+                  <th className="p-2 text-start">الحالة</th>
+                  <th className="p-2 text-start">التاريخ</th>
+                  <th className="p-2 text-start">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {batches.map((b) => (
+                  <tr key={b.id}>
+                    <td className="p-2 font-medium">{b.file_name}</td>
+                    <td className="p-2 font-mono">{b.imported_count}</td>
+                    <td className="p-2 font-mono">{b.rejected_count}</td>
+                    <td className="p-2">{b.status}</td>
+                    <td className="p-2 font-mono">{new Date(b.created_at).toLocaleString("ar-EG")}</td>
+                    <td className="p-2">
+                      {b.status !== "undone" && (
+                        <button
+                          type="button"
+                          onClick={() => handleUndoBatch(b.id)}
+                          className="text-rose-700 underline text-xs cursor-pointer"
+                        >
+                          تراجع آمن
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
-
-      {/* Import Button */}
-      <div className="flex items-center gap-4">
-        <button
-          onClick={handleImport}
-          disabled={!canImport}
-          className={`h-10 px-6 text-xs uppercase tracking-wider font-medium transition-colors ${
-            canImport
-              ? "bg-black text-white hover:bg-gold cursor-pointer"
-              : "bg-stone-200 text-stone-400 cursor-not-allowed"
-          }`}
-        >
-          {importing ? "Importing…" : "Import"}
-        </button>
-        {!canImport && hasPreview && hasErrors && (
-          <span className="text-xs text-rose-600">Fix all errors before importing.</span>
-        )}
-        {!hasPreview && (
-          <span className="text-xs text-muted">Upload a CSV file to preview before importing.</span>
-        )}
-      </div>
     </div>
   );
 }

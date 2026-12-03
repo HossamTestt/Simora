@@ -1,5 +1,6 @@
-appId: fashion.simora.pos
-productName: SIMORA POS
+appId: com.911systems.simora.pos
+productName: Simora POS
+copyright: "© 2026 911 Systems. All rights reserved."
 directories:
   output: release
   buildResources: build
@@ -9,6 +10,8 @@ files:
   - brand.json
   - package.json
 win:
+  publisherName:
+    - "911 Systems"
   target:
     - target: nsis
       arch:
@@ -19,4 +22,4 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: true
-  artifactName: "${productName}-Setup-${version}.${ext}"
+  artifactName: "SIMORA POS-Setup-${version}.${ext}"
