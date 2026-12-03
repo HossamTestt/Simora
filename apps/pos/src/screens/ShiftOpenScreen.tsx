@@ -5,7 +5,7 @@ import { recordShiftOpenOffline } from '../lib/sync/outbox';
 import { getPOSText } from '../lib/i18n';
 
 export default function ShiftOpenScreen() {
-  const { cashier, setShift, clearSession, lang, toggleLang } = useSessionStore();
+  const { cashier, setShift, clearSession, signOutAccount, lang, toggleLang } = useSessionStore();
   const t = getPOSText(lang);
   const isAr = lang === 'ar';
   const [openingCash, setOpeningCash] = useState('');
@@ -117,9 +117,15 @@ export default function ShiftOpenScreen() {
 
         <button
           onClick={clearSession}
-          style={{ marginTop: '16px', background: 'none', border: 'none', color: '#666', cursor: 'pointer', fontSize: '0.75rem', width: '100%' }}
+          style={{ marginTop: '16px', background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '0.75rem', width: '100%' }}
         >
           {t.lockPosBtn}
+        </button>
+        <button
+          onClick={signOutAccount}
+          style={{ marginTop: '8px', background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.72rem', width: '100%', textDecoration: 'underline' }}
+        >
+          {t.switchAccount}
         </button>
       </div>
     </div>

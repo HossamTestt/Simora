@@ -18,4 +18,5 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  deleteAppDataOnUninstall: true
   artifactName: "${productName}-Setup-${version}.${ext}"

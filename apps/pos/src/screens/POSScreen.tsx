@@ -250,7 +250,7 @@ function PaymentModal({
 // ─── Main POS Screen ──────────────────────────────────────────────────────────
 export default function POSScreen() {
   const { items, addItem, removeItem, updateQty, setDiscount, clearCart, computedTotals } = useCartStore();
-  const { cashier, shift, clearSession, lang } = useSessionStore();
+  const { cashier, shift, clearSession, signOutAccount, lang } = useSessionStore();
   const isAr = lang === 'ar';
 
   // ─── Permission helpers ───────────────────────────────────────────────────
@@ -740,15 +740,26 @@ export default function POSScreen() {
             {isAr ? 'إغلاق وردية' : 'Close Shift'}
           </button>
         </div>
-        <button
-          onClick={clearSession}
-          style={{
-            padding: '6px', background: 'none', border: 'none',
-            color: '#555', cursor: 'pointer', fontSize: '0.65rem',
-          }}
-        >
-          {isAr ? 'قفل الكاشير / تسجيل خروج' : 'Lock POS / Sign Out'}
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
+          <button
+            onClick={clearSession}
+            style={{
+              padding: '6px', background: 'none', border: 'none',
+              color: '#777', cursor: 'pointer', fontSize: '0.68rem',
+            }}
+          >
+            {isAr ? 'قفل الشاشة (PIN)' : 'Lock Screen (PIN)'}
+          </button>
+          <button
+            onClick={signOutAccount}
+            style={{
+              padding: '6px', background: 'none', border: 'none',
+              color: '#f87171', cursor: 'pointer', fontSize: '0.68rem', textDecoration: 'underline',
+            }}
+          >
+            {isAr ? 'تسجيل خروج / تبديل الحساب' : 'Sign Out / Switch Account'}
+          </button>
+        </div>
       </div>
     </div>
   );
