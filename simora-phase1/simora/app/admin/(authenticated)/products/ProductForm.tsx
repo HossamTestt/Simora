@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveProductAction, saveVariantAction, deleteVariantAction } from "./actions";
+import { optimizeProductImage, MAX_PRODUCT_IMAGES } from "@/lib/image-optimizer";
 
 interface CategoryOption {
   id: string;
@@ -136,9 +137,15 @@ export default function ProductForm({
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Failed to delete variant");
     }
-  }  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  }
+
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     if (!product?.id) {
       alert("Please save the product details first before uploading images.");
+      return;
+    }
+    if (imageList.length >= MAX_PRODUCT_IMAGES) {
+      alert(`الحد الأقصى للصور هو ${MAX_PRODUCT_IMAGES} صور لكل منتج`);
       return;
     }
     const file = e.target.files?.[0];
@@ -146,8 +153,13 @@ export default function ProductForm({
 
     setUploadingImage(true);
     try {
+      const { mainBlob, ext } = await optimizeProductImage(file, { maxSize: 1600, quality: 0.82 });
+      const optimizedFile = new File([mainBlob], `${Date.now()}.${ext}`, {
+        type: ext === "webp" ? "image/webp" : "image/jpeg",
+      });
+
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", optimizedFile);
       fd.append("product_id", product.id);
 
       const res = await fetch("/api/admin/products/images", {

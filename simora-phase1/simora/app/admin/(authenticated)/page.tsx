@@ -112,6 +112,20 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     // sales table pending phase5_ledger.sql
   }
 
+  // 3c. Operational Alert Center (Low-stock + Device Health)
+  let lowStockCount = 0;
+  let activeDevicesCount = 0;
+  try {
+    const [lowRes, devRes] = await Promise.all([
+      supabase.from("product_variants").select("id", { count: "exact", head: true }).lte("stock", 5),
+      supabase.from("devices").select("id", { count: "exact", head: true }),
+    ]);
+    lowStockCount = lowRes.count ?? 0;
+    activeDevicesCount = devRes.count ?? 0;
+  } catch {
+    // ignore
+  }
+
   // 4. Calculate core metrics (Online Orders + POS Sales unified)
   const nonCancelledOrders = (orders || []).filter((o) => o.status !== "cancelled");
   const paidOrders = nonCancelledOrders.filter(
@@ -252,6 +266,28 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
           })}
         </div>
       </div>
+
+      {/* Operational Alert Center */}
+      {lowStockCount > 0 && (
+        <div className="bg-amber-50 border border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-900">
+            <span className="font-bold">⚠️ {isAr ? "تنبيهات التشغيل:" : "Operational Alerts:"}</span>
+            <span>
+              {isAr
+                ? `يوجد ${lowStockCount} صنف بمخزون منخفض (≤ 5 قطع) · أجهزة POS المسجلة: ${activeDevicesCount}`
+                : `${lowStockCount} low-stock variants (≤ 5 units) · Registered POS devices: ${activeDevicesCount}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <Link href="/admin/inventory" className="font-semibold text-amber-900 underline">
+              {isAr ? "مراجعة المخزون" : "Review Stock"}
+            </Link>
+            <Link href="/admin/inventory/stocktake" className="font-semibold text-black underline">
+              {isAr ? "بدء جرد" : "Stocktake"}
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
