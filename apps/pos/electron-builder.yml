@@ -10,8 +10,6 @@ files:
   - brand.json
   - package.json
 win:
-  publisherName:
-    - "911 Systems"
   target:
     - target: nsis
       arch:
