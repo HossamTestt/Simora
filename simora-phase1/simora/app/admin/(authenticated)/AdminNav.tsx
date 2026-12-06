@@ -268,7 +268,10 @@ export default function AdminNav({
     ...(isPlatformAdmin
       ? [
           {
-            href: "/platform/tenants",
+            href:
+              (process.env.NEXT_PUBLIC_PLATFORM_URL || "https://911ts.vercel.app").replace(/\/+$/, "") +
+              "/platform/tenants",
+            external: true,
             label: isAr ? "إدارة المنصة والمتاجر" : "Platform Tenants",
             icon: (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
