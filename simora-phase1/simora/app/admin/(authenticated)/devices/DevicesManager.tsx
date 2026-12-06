@@ -11,6 +11,7 @@ import {
   updateWebStaffPermissionsAction,
   createLicenseAction,
   revokeLicenseAction,
+  createPosAgentAccountAction,
 } from "./actions";
 import {
   PERMISSION_DEFINITIONS,
@@ -73,6 +74,23 @@ interface LicenseRow {
   last_validated_at: string | null;
 }
 
+interface AgentReportRow {
+  cashier_id: string;
+  cashier_name: string;
+  role: string;
+  sales_count: number;
+  total_revenue: number;
+  last_sale_at: string | null;
+  devices_used: string[];
+  recent_receipts: Array<{
+    id: string;
+    receipt_no: string;
+    device_id: string;
+    total: number;
+    created_at: string;
+  }>;
+}
+
 export default function DevicesManager({
   currentRole,
   devices,
@@ -80,6 +98,7 @@ export default function DevicesManager({
   posStaff,
   shifts,
   licenses = [],
+  agentReports = [],
 }: {
   currentRole: StaffRole;
   devices: DeviceRow[];
@@ -87,8 +106,51 @@ export default function DevicesManager({
   posStaff: PosStaffRow[];
   shifts: ShiftRow[];
   licenses?: LicenseRow[];
+  agentReports?: AgentReportRow[];
 }) {
   const isOwner = currentRole === "owner";
+
+  // POS Agent Auth Account state
+  const [agentName, setAgentName] = useState("");
+  const [agentEmail, setAgentEmail] = useState("");
+  const [agentPassword, setAgentPassword] = useState("");
+  const [agentRole, setAgentRole] = useState<"staff" | "admin">("staff");
+  const [agentPin, setAgentPin] = useState("");
+  const [agentDeviceId, setAgentDeviceId] = useState("");
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentMsg, setAgentMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const [expandedAgentId, setExpandedAgentId] = useState<string | null>(null);
+
+  async function handleCreatePosAgent(e: React.FormEvent) {
+    e.preventDefault();
+    setAgentLoading(true);
+    setAgentMsg(null);
+    try {
+      const res = await createPosAgentAccountAction({
+        full_name: agentName,
+        email: agentEmail,
+        password: agentPassword,
+        role: agentRole,
+        pin: agentPin || undefined,
+        assigned_device_id: agentDeviceId || undefined,
+      });
+      setAgentName("");
+      setAgentEmail("");
+      setAgentPassword("");
+      setAgentPin("");
+      setAgentDeviceId("");
+      setAgentMsg({
+        text: `تم إنشاء حساب الكاشير بنجاح (${res.email}) — يمكنه الآن تسجيل الدخول على نفس الماكينة واستكمال العمل.`,
+      });
+    } catch (err) {
+      setAgentMsg({
+        text: err instanceof Error ? err.message : "فشل إنشاء حساب الكاشير",
+        error: true,
+      });
+    } finally {
+      setAgentLoading(false);
+    }
+  }
 
   // License / Activation Code state
   const [licDeviceName, setLicDeviceName] = useState("");
@@ -996,6 +1058,221 @@ export default function DevicesManager({
                     </td>
                   </tr>
                 ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 7. Create POS Agent Auth Account (Email + Password for Shift-2 / Multi-Cashier) */}
+      {isOwner && (
+        <div className="bg-white border border-line p-5 space-y-4">
+          <div className="border-b border-line pb-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider">
+              إنشاء حساب دخول لموظف كاشير (POS Agent Email &amp; Password)
+            </h2>
+            <p className="text-xs text-muted mt-1">
+              أنشئ بريد إلكتروني وكلمة مرور لكل موظف كاشير (مثل موظف الشيفت الليلي). عند تسجيل دخوله على نفس جهاز الكاشير، يستكمل العمل على نفس رقم الماكينة مع تسجيل مبيعاته باسمه وحسابه بشكل مستقل.
+            </p>
+          </div>
+
+          <form onSubmit={handleCreatePosAgent} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs text-muted mb-1">اسم الموظف الكامل *</label>
+              <input
+                value={agentName}
+                onChange={(e) => setAgentName(e.target.value)}
+                required
+                placeholder="مثال: أحمد محمود (شيفت مسائي)"
+                className="w-full border border-line px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted mb-1">البريد الإلكتروني للدخول *</label>
+              <input
+                type="email"
+                value={agentEmail}
+                onChange={(e) => setAgentEmail(e.target.value)}
+                required
+                dir="ltr"
+                placeholder="cashier2@store.com"
+                className="w-full border border-line px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted mb-1">كلمة المرور (8 أحرف فأكثر) *</label>
+              <input
+                type="password"
+                value={agentPassword}
+                onChange={(e) => setAgentPassword(e.target.value)}
+                required
+                minLength={8}
+                dir="ltr"
+                placeholder="••••••••"
+                className="w-full border border-line px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted mb-1">الصلاحية</label>
+              <select
+                value={agentRole}
+                onChange={(e) => setAgentRole(e.target.value as "staff" | "admin")}
+                className="w-full border border-line px-3 py-2 text-sm bg-white"
+              >
+                <option value="staff">كاشير POS (Staff)</option>
+                <option value="admin">مدير فرع (Admin)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-muted mb-1">رقم الوردية السريع PIN (اختياري)</label>
+              <input
+                value={agentPin}
+                onChange={(e) => setAgentPin(e.target.value)}
+                dir="ltr"
+                placeholder="مثال: 1234"
+                className="w-full border border-line px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted mb-1">الجهاز المخصص (اختياري)</label>
+              <select
+                value={agentDeviceId}
+                onChange={(e) => setAgentDeviceId(e.target.value)}
+                className="w-full border border-line px-3 py-2 text-sm bg-white"
+              >
+                <option value="">أي جهاز مفعل في المتجر</option>
+                {devices.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.prefix})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-end pt-1">
+              <button
+                type="submit"
+                disabled={agentLoading}
+                className="px-5 py-2 bg-black text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+              >
+                {agentLoading ? "جاري إنشاء الحساب..." : "+ إنشاء حساب كاشير"}
+              </button>
+            </div>
+          </form>
+
+          {agentMsg && (
+            <div
+              className={`p-3 text-sm border ${
+                agentMsg.error
+                  ? "bg-red-50 border-red-200 text-red-700"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              }`}
+            >
+              {agentMsg.text}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 8. Per-POS-Agent Sales & Activity Report */}
+      <div className="bg-white border border-line">
+        <div className="p-4 border-b border-line flex items-center justify-between">
+          <div>
+            <div className="font-bold text-xs uppercase tracking-wider">
+              تقرير مبيعات وحركات كل كاشير (Per-Agent POS Sales &amp; Activity)
+            </div>
+            <p className="text-[11px] text-muted mt-0.5">
+              يعرض إجمالي الفواتير والمبيعات المسجلة لكل حساب كاشير على حدة والأجهزة المستخدمة
+            </p>
+          </div>
+          <span className="text-xs text-muted font-mono">{agentReports.length} حساب</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-sand/20 border-b border-line">
+                <th className="text-start px-4 py-2 font-semibold text-muted">الموظف / الكاشير</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">الدور</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">عدد الفواتير</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">إجمالي المبيعات</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">الأجهزة المستخدمة</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">آخر حركة بيع</th>
+                <th className="text-center px-4 py-2 font-semibold text-muted">التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agentReports.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-muted">
+                    لا توجد مبيعات مسجلة بعد
+                  </td>
+                </tr>
+              ) : (
+                agentReports.map((ag) => {
+                  const isExpanded = expandedAgentId === ag.cashier_id;
+                  return (
+                    <>
+                      <tr key={ag.cashier_id} className="border-b border-line hover:bg-sand/10">
+                        <td className="px-4 py-2.5 font-semibold">{ag.cashier_name}</td>
+                        <td className="px-4 py-2.5">
+                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-line bg-sand/20">
+                            {ag.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono">{ag.sales_count}</td>
+                        <td className="px-4 py-2.5 font-mono font-bold text-emerald-700">
+                          {ag.total_revenue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-muted">
+                          {ag.devices_used.length > 0 ? ag.devices_used.join(", ") : "—"}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-muted">
+                          {ag.last_sale_at ? new Date(ag.last_sale_at).toLocaleString("ar-EG") : "—"}
+                        </td>
+                        <td className="px-4 py-2.5 text-center">
+                          {ag.recent_receipts.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedAgentId(isExpanded ? null : ag.cashier_id)}
+                              className="text-blue-700 underline cursor-pointer"
+                            >
+                              {isExpanded ? "إخفاء الفواتير" : `عرض آخر ${ag.recent_receipts.length} فواتير`}
+                            </button>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr key={`${ag.cashier_id}-details`} className="bg-sand/10 border-b border-line">
+                          <td colSpan={7} className="px-6 py-3">
+                            <div className="text-[11px] font-bold text-muted mb-2">
+                              آخر حركات البيع لـ {ag.cashier_name}:
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {ag.recent_receipts.map((rec) => (
+                                <div
+                                  key={rec.id}
+                                  className="bg-white border border-line px-3 py-2 flex items-center justify-between text-[11px]"
+                                >
+                                  <div>
+                                    <div className="font-mono font-semibold">{rec.receipt_no}</div>
+                                    <div className="text-muted font-mono">
+                                      {rec.device_id} · {new Date(rec.created_at).toLocaleString("ar-EG")}
+                                    </div>
+                                  </div>
+                                  <div className="font-mono font-bold">
+                                    {rec.total.toFixed(2)} EGP
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </>
+                  );
+                })
               )}
             </tbody>
           </table>

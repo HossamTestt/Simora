@@ -151,6 +151,127 @@ export default async function AdminDevicesPage() {
     licenses = [];
   }
 
+  let agentReports: Array<{
+    cashier_id: string;
+    cashier_name: string;
+    role: string;
+    sales_count: number;
+    total_revenue: number;
+    last_sale_at: string | null;
+    devices_used: string[];
+    recent_receipts: Array<{
+      id: string;
+      receipt_no: string;
+      device_id: string;
+      total: number;
+      created_at: string;
+    }>;
+  }> = [];
+
+  try {
+    const [{ data: memberRows }, { data: salesRows }] = await Promise.all([
+      supabase
+        .from("tenant_members")
+        .select("user_id, role, is_active")
+        .eq("tenant_id", session.tenantId),
+      supabase
+        .from("sales")
+        .select("id, receipt_no, device_id, cashier_id, total, status, created_at_client")
+        .eq("tenant_id", session.tenantId)
+        .neq("status", "voided")
+        .order("created_at_client", { ascending: false })
+        .limit(500),
+    ]);
+
+    const nameByUserId = new Map<string, string>();
+    for (const ws of webStaff) {
+      if (ws.full_name) nameByUserId.set(ws.user_id, ws.full_name);
+    }
+
+    const reportMap = new Map<
+      string,
+      {
+        cashier_id: string;
+        cashier_name: string;
+        role: string;
+        sales_count: number;
+        total_revenue: number;
+        last_sale_at: string | null;
+        devicesSet: Set<string>;
+        recent_receipts: Array<{
+          id: string;
+          receipt_no: string;
+          device_id: string;
+          total: number;
+          created_at: string;
+        }>;
+      }
+    >();
+
+    for (const m of memberRows ?? []) {
+      reportMap.set(m.user_id, {
+        cashier_id: m.user_id,
+        cashier_name: nameByUserId.get(m.user_id) || "موظف",
+        role: m.role || "staff",
+        sales_count: 0,
+        total_revenue: 0,
+        last_sale_at: null,
+        devicesSet: new Set<string>(),
+        recent_receipts: [],
+      });
+    }
+
+    for (const s of salesRows ?? []) {
+      const cid = s.cashier_id || "unknown";
+      let entry = reportMap.get(cid);
+      if (!entry) {
+        entry = {
+          cashier_id: cid,
+          cashier_name: nameByUserId.get(cid) || (cid === "unknown" ? "غير محدد" : "كاشير"),
+          role: "staff",
+          sales_count: 0,
+          total_revenue: 0,
+          last_sale_at: null,
+          devicesSet: new Set<string>(),
+          recent_receipts: [],
+        };
+        reportMap.set(cid, entry);
+      }
+      entry.sales_count += 1;
+      entry.total_revenue += Number(s.total || 0);
+      if (!entry.last_sale_at && s.created_at_client) {
+        entry.last_sale_at = s.created_at_client;
+      }
+      if (s.device_id) {
+        entry.devicesSet.add(s.device_id);
+      }
+      if (entry.recent_receipts.length < 5) {
+        entry.recent_receipts.push({
+          id: s.id,
+          receipt_no: s.receipt_no,
+          device_id: s.device_id || "—",
+          total: Number(s.total || 0),
+          created_at: s.created_at_client,
+        });
+      }
+    }
+
+    agentReports = Array.from(reportMap.values())
+      .map((r) => ({
+        cashier_id: r.cashier_id,
+        cashier_name: r.cashier_name,
+        role: r.role,
+        sales_count: r.sales_count,
+        total_revenue: r.total_revenue,
+        last_sale_at: r.last_sale_at,
+        devices_used: Array.from(r.devicesSet),
+        recent_receipts: r.recent_receipts,
+      }))
+      .sort((a, b) => b.total_revenue - a.total_revenue);
+  } catch {
+    agentReports = [];
+  }
+
   return (
     <div className="space-y-6">
       <div className="pb-4 border-b border-line">
@@ -167,6 +288,7 @@ export default async function AdminDevicesPage() {
         posStaff={posStaff}
         shifts={shifts}
         licenses={licenses}
+        agentReports={agentReports}
       />
     </div>
   );
