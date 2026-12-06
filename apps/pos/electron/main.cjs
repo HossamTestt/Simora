@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -29,9 +29,29 @@ function createWindow() {
   } else {
     mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
+
+  // Security: restrict navigation and block external popups
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const isDev = Boolean(process.env.VITE_DEV_SERVER_URL) && targetUrl.startsWith(process.env.VITE_DEV_SERVER_URL);
+    const isLocalFile = targetUrl.startsWith('file://');
+    if (!isDev && !isLocalFile) {
+      event.preventDefault();
+    }
+  });
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [
+          "default-src 'self' file:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co;",
+        ],
+      },
+    });
+  });
   createWindow();
 
   app.on('activate', () => {

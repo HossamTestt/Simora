@@ -3,11 +3,25 @@ import { createServerClient } from "@supabase/ssr";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const appMode = process.env.APP_MODE || "default";
 
-  // Protect /admin and /platform routes, excluding login and static assets
+  // APP_MODE=platform serves ONLY /platform/* (and /api/health)
+  if (appMode === "platform") {
+    if (!pathname.startsWith("/platform") && !pathname.startsWith("/api/health")) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+  } else {
+    // Default mode (client Dashboard + Storefront) returns 404 for /platform/*
+    if (pathname.startsWith("/platform")) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+  }
+
+  // Allow login pages & public routes through
   if (
     (!pathname.startsWith("/admin") && !pathname.startsWith("/platform")) ||
-    pathname.startsWith("/admin/login")
+    pathname.startsWith("/admin/login") ||
+    pathname.startsWith("/platform/login")
   ) {
     return NextResponse.next();
   }
@@ -16,7 +30,6 @@ export async function proxy(request: NextRequest) {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anon) {
-    // If Supabase is not configured yet, allow the page to show configuration warning
     return NextResponse.next();
   }
 
@@ -50,7 +63,8 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    const loginUrl = new URL("/admin/login", request.url);
+    const loginPath = pathname.startsWith("/platform") ? "/platform/login" : "/admin/login";
+    const loginUrl = new URL(loginPath, request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
@@ -59,6 +73,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/platform/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
-

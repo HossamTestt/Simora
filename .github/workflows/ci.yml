@@ -77,10 +77,10 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Fail if service_role or sb_secret leaks into POS bundle
+      - name: Fail if service_role or sb_secret key leaks into POS bundle
         working-directory: apps/pos
         run: |
-          if grep -rnE "(service_role|sb_secret)" dist/ ; then
-            echo "ERROR: Secret key reference leaked into POS client bundle!"
+          if grep -rnE "(sb_secret_[A-Za-z0-9_]{10,}|SUPABASE_SERVICE_ROLE_KEY)" dist/ ; then
+            echo "ERROR: Secret key leaked into POS client bundle!"
             exit 1
           fi

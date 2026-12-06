@@ -63,8 +63,13 @@ export async function validateLicense(): Promise<LicenseStatus> {
 
         if (res.valid) {
           const nowIso = res.server_time ?? new Date().toISOString();
+          const serverMs = new Date(nowIso).getTime();
           await db.metadata.put({ key: 'license_last_validated', value: nowIso });
           await db.metadata.put({ key: 'license_status', value: 'active' });
+          await db.metadata.put({ key: 'license_high_water_ms', value: serverMs });
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('simora_pos_hw_ms', String(serverMs));
+          }
 
           return {
             isValid: true,
@@ -89,10 +94,34 @@ export async function validateLicense(): Promise<LicenseStatus> {
     }
   }
 
-  // 2. OFFLINE GRACE PERIOD CHECK
+  // 2. OFFLINE GRACE PERIOD & BACKWARD-CLOCK TAMPER CHECK
+  const hwMeta = await db.metadata.get('license_high_water_ms');
+  const hwFromDb = typeof hwMeta?.value === 'number' ? hwMeta.value : 0;
+  const hwFromLs =
+    typeof localStorage !== 'undefined'
+      ? Number(localStorage.getItem('simora_pos_hw_ms') || '0')
+      : 0;
+  const highWaterMs = Math.max(hwFromDb, hwFromLs);
+  const nowTime = Date.now();
+
+  if (highWaterMs > 0 && nowTime < highWaterMs - 300_000) {
+    return {
+      isValid: false,
+      status: 'grace_expired',
+      reason: 'تم اكتشاف رجوع ساعة الجهاز للخلف — يرجى ضبط التاريخ والوقت والاتصال بالإنترنت للتحقق.',
+      daysRemaining: 0,
+      lastValidatedAt: lastValidatedStr ?? undefined,
+    };
+  }
+
+  const nextHw = Math.max(highWaterMs, nowTime);
+  await db.metadata.put({ key: 'license_high_water_ms', value: nextHw }).catch(() => {});
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('simora_pos_hw_ms', String(nextHw));
+  }
+
   if (lastValidatedStr) {
     const lastTime = new Date(lastValidatedStr).getTime();
-    const nowTime = Date.now();
     const diffDays = (nowTime - lastTime) / (1000 * 60 * 60 * 24);
 
     if (diffDays <= OFFLINE_GRACE_DAYS) {

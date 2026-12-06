@@ -91,6 +91,20 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem('simora_pos_last_sync', nowStr);
         }
+        // Wire Electron daily local JSON backup if running in Electron
+        const win = window as unknown as {
+          simoraElectron?: { saveDailyBackup?: (payload: unknown) => Promise<unknown> };
+        };
+        if (win.simoraElectron?.saveDailyBackup) {
+          const [sales, shifts] = await Promise.all([db.sales.toArray(), db.shifts.toArray()]);
+          win.simoraElectron.saveDailyBackup({
+            backed_up_at: new Date().toISOString(),
+            sales_count: sales.length,
+            shifts_count: shifts.length,
+            sales: sales.slice(-200),
+            shifts: shifts.slice(-50),
+          }).catch(() => {});
+        }
       }
       if (res.schemaIncompatible) {
         setSchemaError(true);
@@ -484,7 +498,22 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                 ))}
               </div>
             )}
-            <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify(outboxItems, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `simora-pending-outbox-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                style={{ padding: '8px 12px', background: '#1E1E22', border: '1px solid #333', color: '#F5F5F7', fontSize: '0.75rem', cursor: 'pointer' }}
+              >
+                {lang === 'ar' ? '⬇ تصدير نسخة احتياطية JSON' : '⬇ Export Backup JSON'}
+              </button>
               <button
                 onClick={async () => {
                   await handleSyncNow();
