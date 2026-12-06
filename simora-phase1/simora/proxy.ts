@@ -6,7 +6,11 @@ export async function proxy(request: NextRequest) {
   const appMode = process.env.APP_MODE || "default";
 
   // APP_MODE=platform serves ONLY /platform/* (and /api/health)
+  // Redirect "/" automatically to /platform/login
   if (appMode === "platform") {
+    if (pathname === "/") {
+      return NextResponse.redirect(new URL("/platform/login", request.url));
+    }
     if (!pathname.startsWith("/platform") && !pathname.startsWith("/api/health")) {
       return new NextResponse("Not Found", { status: 404 });
     }
