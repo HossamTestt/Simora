@@ -83,7 +83,7 @@ export default async function SuperAdminOverviewPage() {
       {/* KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {cards.map((c) => (
-          <div key={c.label} className="bg-white border border-stone-200 p-5">
+          <div key={c.label} className="bg-white border border-stone-200 rounded-lg shadow-sm p-5">
             <div className="text-[11px] uppercase tracking-wider text-stone-500 font-semibold">
               {c.label}
             </div>
@@ -109,9 +109,9 @@ export default async function SuperAdminOverviewPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Registrations */}
-        <div className="bg-white border border-stone-200 p-5 space-y-3">
+        <div className="bg-white border border-stone-200 rounded-lg shadow-sm p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-            <h2 className="text-sm font-bold">Recent Client Registrations</h2>
+            <h2 className="text-sm font-bold">Clients &amp; Subscriptions</h2>
             <Link href="/platform/tenants" className="text-xs text-[#1677FF] underline">View all</Link>
           </div>
           {recentTenants.length === 0 ? (
@@ -144,7 +144,7 @@ export default async function SuperAdminOverviewPage() {
         </div>
 
         {/* Recent Audit Activity */}
-        <div className="bg-white border border-stone-200 p-5 space-y-3">
+        <div className="bg-white border border-stone-200 rounded-lg shadow-sm p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-stone-200 pb-2">
             <h2 className="text-sm font-bold">Recent Activations, Suspensions & Audits</h2>
             <Link href="/platform/audit" className="text-xs text-[#1677FF] underline">Full trail</Link>

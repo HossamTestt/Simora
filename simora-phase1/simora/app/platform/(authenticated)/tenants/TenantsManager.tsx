@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { Lang } from "@/lib/i18n";
 import { createClientWithOwnerAction, setTenantStatusAction } from "../actions";
 
 interface ClientRow {
@@ -20,11 +21,23 @@ interface ClientRow {
   device_limit: number;
   expires_at: string | null;
   device_count: number;
+  active_device_count?: number;
+  branch_count?: number;
+  member_count?: number;
+  days_remaining?: number | null;
 }
 
 const PAGE_SIZE = 10;
 
-export default function TenantsManager({ tenants }: { tenants: ClientRow[] }) {
+export default function TenantsManager({
+  tenants,
+  lang = "ar",
+}: {
+  tenants: ClientRow[];
+  lang?: Lang;
+}) {
+  const isAr = lang === "ar";
+  const tr = (ar: string, en: string) => (isAr ? ar : en);
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -119,20 +132,25 @@ export default function TenantsManager({ tenants }: { tenants: ClientRow[] }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-200">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Clients & Tenant Accounts</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {tr("العملاء والمتاجر المشتركة", "Clients & Tenant Accounts")}
+          </h1>
           <p className="text-xs text-stone-600 mt-1">
-            Manage store tenants, Owner onboarding, subscriptions, and access isolation.
+            {tr(
+              "إدارة المتاجر، مدة الاشتراكات، الفروع، والأجهزة المفعلة لكل عميل",
+              "Manage store tenants, subscription duration, branches, and active POS devices."
+            )}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className="px-4 py-2.5 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold uppercase tracking-wider cursor-pointer"
+          className="px-4 py-2.5 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] rounded-md text-xs font-bold uppercase tracking-wider cursor-pointer"
         >
-          {showAdd ? "Close Form" : "+ Add New Client & Owner"}
+          {showAdd ? tr("إغلاق النموذج", "Close Form") : tr("+ إضافة عميل ومتجر جديد", "+ Add New Client & Owner")}
         </button>
       </div>
 
@@ -330,80 +348,116 @@ export default function TenantsManager({ tenants }: { tenants: ClientRow[] }) {
       </div>
 
       {/* Clients Table */}
-      <div className="bg-white border border-stone-200 overflow-x-auto">
+      <div className="bg-white border border-stone-200 rounded-lg shadow-sm overflow-x-auto">
         <table className="w-full text-xs text-start">
           <thead className="bg-stone-100 border-b border-stone-200 text-stone-600 uppercase text-[10px]">
             <tr>
-              <th className="p-3 text-start">Client / Slug</th>
-              <th className="p-3 text-start">Owner</th>
-              <th className="p-3 text-start">Plan</th>
-              <th className="p-3 text-center">Devices</th>
-              <th className="p-3 text-start">Status</th>
-              <th className="p-3 text-start">Expires</th>
-              <th className="p-3 text-end">Actions</th>
+              <th className="p-3.5 text-start">{tr("العميل / المتجر", "Client / Slug")}</th>
+              <th className="p-3.5 text-start">{tr("المالك", "Owner")}</th>
+              <th className="p-3.5 text-start">{tr("الباقة", "Plan")}</th>
+              <th className="p-3.5 text-center">{tr("الأجهزة المفعلة", "Active Devices")}</th>
+              <th className="p-3.5 text-center">{tr("الفروع", "Branches")}</th>
+              <th className="p-3.5 text-center">{tr("الموظفين", "Staff")}</th>
+              <th className="p-3.5 text-start">{tr("الحالة", "Status")}</th>
+              <th className="p-3.5 text-start">{tr("مدة الاشتراك المتبقية", "Subscription")}</th>
+              <th className="p-3.5 text-end">{tr("إجراءات", "Actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {paged.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-stone-500">
-                  No matching clients found.
+                <td colSpan={9} className="p-8 text-center text-stone-500">
+                  {tr("لا توجد متاجر مطابقة للبحث", "No matching clients found.")}
                 </td>
               </tr>
             ) : (
-              paged.map((t) => (
-                <tr key={t.id} className="hover:bg-stone-50">
-                  <td className="p-3">
-                    <Link href={`/platform/clients/${t.id}`} className="font-bold text-black hover:underline">
-                      {t.name}
-                    </Link>
-                    <div className="text-[11px] font-mono text-stone-500">{t.slug}</div>
-                  </td>
-                  <td className="p-3">
-                    <div>{t.owner_name || "—"}</div>
-                    <div className="text-[11px] text-stone-500">{t.owner_email || "—"}</div>
-                  </td>
-                  <td className="p-3 uppercase font-semibold">{t.plan_id}</td>
-                  <td className="p-3 text-center font-mono">
-                    {t.device_count} / {t.device_limit}
-                  </td>
-                  <td className="p-3">
-                    <span
-                      className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        t.status === "active"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : t.status === "suspended"
-                          ? "bg-rose-100 text-rose-800"
-                          : "bg-blue-100 text-blue-800"
-                      }`}
-                    >
-                      {t.status}
-                    </span>
-                  </td>
-                  <td className="p-3 font-mono text-[11px]">
-                    {t.expires_at ? new Date(t.expires_at).toLocaleDateString("en-EG") : "—"}
-                  </td>
-                  <td className="p-3 text-end space-x-2 whitespace-nowrap">
-                    <Link
-                      href={`/platform/clients/${t.id}`}
-                      className="px-2.5 py-1 border border-stone-300 hover:border-black text-[11px] font-semibold"
-                    >
-                      Control Panel
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickToggle(t)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                        t.status === "suspended"
-                          ? "bg-emerald-700 text-white"
-                          : "bg-rose-700 text-white"
-                      }`}
-                    >
-                      {t.status === "suspended" ? "Reactivate" : "Suspend"}
-                    </button>
-                  </td>
-                </tr>
-              ))
+              paged.map((t) => {
+                const days = t.days_remaining;
+                const expiryBadge =
+                  days === null || days === undefined
+                    ? { label: tr("غير محدد", "No expiry"), cls: "bg-stone-100 text-stone-600" }
+                    : days < 0
+                    ? { label: tr(`منتهي منذ ${Math.abs(days)} يوم`, `Expired ${Math.abs(days)}d ago`), cls: "bg-rose-100 text-rose-800" }
+                    : days <= 15
+                    ? { label: tr(`متبقي ${days} يوم`, `${days}d left`), cls: "bg-amber-100 text-amber-800" }
+                    : { label: tr(`متبقي ${days} يوم`, `${days}d left`), cls: "bg-emerald-100 text-emerald-800" };
+
+                return (
+                  <tr key={t.id} className="hover:bg-stone-50/80 transition-colors">
+                    <td className="p-3.5">
+                      <Link href={`/platform/clients/${t.id}`} className="font-bold text-black hover:underline text-sm">
+                        {t.name}
+                      </Link>
+                      <div className="text-[11px] font-mono text-stone-500">{t.slug}</div>
+                    </td>
+                    <td className="p-3.5">
+                      <div className="font-medium">{t.owner_name || "—"}</div>
+                      <div className="text-[11px] text-stone-500 font-mono">{t.owner_email || "—"}</div>
+                    </td>
+                    <td className="p-3.5">
+                      <span className="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 uppercase font-bold text-[10px]">
+                        {t.plan_id}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-center font-mono">
+                      <span className="font-bold">{t.active_device_count ?? 0}</span>
+                      <span className="text-stone-400"> / {t.device_limit}</span>
+                      <div className="text-[10px] text-stone-500">
+                        ({t.device_count} {tr("ترخيص", "lic")})
+                      </div>
+                    </td>
+                    <td className="p-3.5 text-center font-mono">
+                      <span className="font-bold">{t.branch_count ?? 0}</span>
+                      <span className="text-stone-400"> / {t.branch_limit}</span>
+                    </td>
+                    <td className="p-3.5 text-center font-mono font-semibold">
+                      {t.member_count ?? 0}
+                    </td>
+                    <td className="p-3.5">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          t.status === "active"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : t.status === "suspended"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-blue-100 text-blue-800"
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-[11px]">
+                      <span className={`inline-block px-2 py-0.5 rounded font-semibold ${expiryBadge.cls}`}>
+                        {expiryBadge.label}
+                      </span>
+                      {t.expires_at && (
+                        <div className="font-mono text-[10px] text-stone-400 mt-0.5">
+                          {new Date(t.expires_at).toLocaleDateString(isAr ? "ar-EG" : "en-EG")}
+                        </div>
+                      )}
+                    </td>
+                    <td className="p-3.5 text-end space-x-2 space-x-reverse whitespace-nowrap">
+                      <Link
+                        href={`/platform/clients/${t.id}`}
+                        className="px-2.5 py-1.5 rounded border border-stone-300 hover:border-black text-[11px] font-semibold inline-block"
+                      >
+                        {tr("لوحة العميل", "Control Panel")}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickToggle(t)}
+                        className={`px-2.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                          t.status === "suspended"
+                            ? "bg-emerald-700 text-white"
+                            : "bg-rose-700 text-white"
+                        }`}
+                      >
+                        {t.status === "suspended" ? tr("تفعيل", "Reactivate") : tr("إيقاف", "Suspend")}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
