@@ -364,10 +364,9 @@ export async function createPosAgentAccountAction(input: {
     const { error: posStaffErr } = await admin.from("pos_staff").insert({
       tenant_id: session.tenantId,
       auth_user_id: newUserId,
-      display_name: data.full_name,
       full_name: data.full_name,
       role: data.role,
-      pin_hash: data.pin ? hashPinServer(data.pin) : null,
+      pin_hash: hashPinServer(data.pin || crypto.randomInt(100000, 999999).toString()),
       permissions: resolvedPerms,
       is_active: true,
     });
