@@ -95,6 +95,10 @@ export default function TenantsManager({
         expires_days: Number(expiresDays) || 365,
         initial_device_name: initialDeviceName || undefined,
       });
+      if (!res.success) {
+        setMsg({ text: res.error, error: true });
+        return;
+      }
       setMsg({
         text: `✅ Client "${res.tenant.name}" created (${res.ownerAccountStatus} owner account)${
           res.activation_code ? ` · Initial POS Code: ${res.activation_code}` : ""

@@ -13,7 +13,7 @@ function generateActivationCode(): string {
 
 const createClientSchema = z.object({
   name: z.string().min(2, "Business/store name is required"),
-  slug: z.string().min(2, "Slug is required"),
+  slug: z.string().min(1, "Slug is required"),
   owner_name: z.string().min(2, "Owner full name is required"),
   owner_email: z.string().email("Valid owner email is required"),
   owner_password: z.string().optional(),
@@ -27,158 +27,225 @@ const createClientSchema = z.object({
   initial_device_name: z.string().optional(),
 });
 
-export async function createClientWithOwnerAction(input: z.infer<typeof createClientSchema>) {
-  const session = await requireSuperAdmin();
-  const parsed = createClientSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues.map((i) => i.message).join(", "));
-  }
-
-  const admin = createAdminClient();
-  if (!admin) {
-    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required");
-  }
-
-  const d = parsed.data;
-  const slug = d.slug
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-
-  if (!slug) throw new Error("Valid slug is required");
-
-  // 1. Create or find Owner Auth Account securely via Supabase Admin API
-  let ownerUserId: string | null = null;
-  let ownerAccountStatus: "created" | "invited" | "linked" = "linked";
-
-  const { data: usersList } = await admin.auth.admin.listUsers({ perPage: 500 });
-  const existingUser = usersList?.users?.find(
-    (u) => u.email?.toLowerCase() === d.owner_email.trim().toLowerCase()
-  );
-
-  if (existingUser) {
-    ownerUserId = existingUser.id;
-    ownerAccountStatus = "linked";
-  } else if (d.owner_password && d.owner_password.trim().length >= 8) {
-    const { data: createdAuth, error: authErr } = await admin.auth.admin.createUser({
-      email: d.owner_email.trim(),
-      password: d.owner_password.trim(),
-      email_confirm: true,
-      user_metadata: { full_name: d.owner_name.trim() },
-    });
-    if (authErr || !createdAuth.user) {
-      throw new Error(authErr?.message || "Failed to create Owner auth user");
+export async function createClientWithOwnerAction(
+  input: z.infer<typeof createClientSchema>
+): Promise<
+  | {
+      success: true;
+      tenant: { id: string; name: string; slug: string; status: string };
+      activation_code: string | null;
+      ownerAccountStatus: "created" | "invited" | "linked";
     }
-    ownerUserId = createdAuth.user.id;
-    ownerAccountStatus = "created";
-  } else {
-    const { data: invitedAuth, error: invErr } = await admin.auth.admin.inviteUserByEmail(
-      d.owner_email.trim(),
-      { data: { full_name: d.owner_name.trim() } }
+  | { success: false; error: string }
+> {
+  try {
+    const session = await requireSuperAdmin();
+    const parsed = createClientSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues.map((i) => i.message).join(", ") };
+    }
+
+    const admin = createAdminClient();
+    if (!admin) {
+      return { success: false, error: "SUPABASE_SERVICE_ROLE_KEY is required" };
+    }
+
+    const d = parsed.data;
+    const slug = d.slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+
+    if (!slug) return { success: false, error: "Valid slug is required (e.g. samaka)" };
+
+    // 1. Create or find Owner Auth Account securely via Supabase Admin API
+    let ownerUserId: string | null = null;
+    let ownerAccountStatus: "created" | "invited" | "linked" = "linked";
+
+    const { data: usersList } = await admin.auth.admin.listUsers({ perPage: 500 });
+    const existingUser = usersList?.users?.find(
+      (u) => u.email?.toLowerCase() === d.owner_email.trim().toLowerCase()
     );
-    if (invErr || !invitedAuth.user) {
-      throw new Error(
-        invErr?.message || "Provide an Owner password (min 8 chars) or configure SMTP for email invites"
+
+    if (existingUser) {
+      ownerUserId = existingUser.id;
+      ownerAccountStatus = "linked";
+      if (d.owner_password && d.owner_password.trim().length >= 8) {
+        await admin.auth.admin.updateUserById(existingUser.id, {
+          password: d.owner_password.trim(),
+          email_confirm: true,
+        });
+      }
+    } else if (d.owner_password && d.owner_password.trim().length >= 8) {
+      const { data: createdAuth, error: authErr } = await admin.auth.admin.createUser({
+        email: d.owner_email.trim(),
+        password: d.owner_password.trim(),
+        email_confirm: true,
+        user_metadata: { full_name: d.owner_name.trim() },
+      });
+      if (authErr || !createdAuth.user) {
+        return { success: false, error: authErr?.message || "Failed to create Owner auth user" };
+      }
+      ownerUserId = createdAuth.user.id;
+      ownerAccountStatus = "created";
+    } else {
+      const { data: invitedAuth, error: invErr } = await admin.auth.admin.inviteUserByEmail(
+        d.owner_email.trim(),
+        { data: { full_name: d.owner_name.trim() } }
       );
+      if (invErr || !invitedAuth.user) {
+        return {
+          success: false,
+          error:
+            invErr?.message ||
+            "Provide an Owner password (min 8 chars) or configure SMTP for email invites",
+        };
+      }
+      ownerUserId = invitedAuth.user.id;
+      ownerAccountStatus = "invited";
     }
-    ownerUserId = invitedAuth.user.id;
-    ownerAccountStatus = "invited";
-  }
 
-  // 2. Create Tenant
-  const { data: tenant, error: tErr } = await admin
-    .from("tenants")
-    .insert({
-      name: d.name.trim(),
-      slug,
-      status: d.status,
-      owner_name: d.owner_name.trim(),
-      owner_email: d.owner_email.trim(),
-      phone: d.phone?.trim() || null,
-      business_type: d.business_type,
-      last_activity_at: new Date().toISOString(),
-    })
-    .select("id, name, slug, status")
-    .single();
+    // 2. Create Tenant
+    const { data: tenant, error: tErr } = await admin
+      .from("tenants")
+      .insert({
+        name: d.name.trim(),
+        slug,
+        status: d.status,
+        owner_name: d.owner_name.trim(),
+        owner_email: d.owner_email.trim(),
+        phone: d.phone?.trim() || null,
+        business_type: d.business_type,
+        last_activity_at: new Date().toISOString(),
+      })
+      .select("id, name, slug, status")
+      .single();
 
-  if (tErr || !tenant) {
-    throw new Error(tErr?.message || "Failed to create tenant");
-  }
+    if (tErr || !tenant) {
+      return { success: false, error: tErr?.message || "Failed to create tenant" };
+    }
 
-  // 3. Link Owner to Tenant
-  await admin.from("tenant_members").upsert(
-    {
+    // 3. Link Owner to Tenant + staff_profiles
+    const ownerPerms = {
+      pos_sell: true,
+      pos_shift_handover: true,
+      pos_return: true,
+      pos_discount_unlimited: true,
+      view_revenue: true,
+      edit_inventory: true,
+      manage_devices: true,
+      manage_staff: true,
+    };
+
+    await admin.from("tenant_members").upsert(
+      {
+        tenant_id: tenant.id,
+        user_id: ownerUserId,
+        role: "owner",
+        permissions: ownerPerms,
+        is_active: true,
+      },
+      { onConflict: "tenant_id,user_id" }
+    );
+
+    await admin.from("staff_profiles").upsert(
+      {
+        user_id: ownerUserId,
+        role: "owner",
+        full_name: d.owner_name.trim(),
+        permissions: ownerPerms,
+      },
+      { onConflict: "user_id" }
+    );
+
+    // 4. Ensure plan exists & Create Subscription
+    await admin.from("subscription_plans").upsert(
+      {
+        id: d.plan_id,
+        name: d.plan_id.toUpperCase(),
+        max_devices: d.device_limit,
+        max_branches: d.branch_limit,
+        price_monthly: d.plan_id === "enterprise" ? 5000 : d.plan_id === "pro" ? 1800 : 900,
+      },
+      { onConflict: "id", ignoreDuplicates: true }
+    );
+
+    const startsAt = new Date();
+    const expiresAt = new Date(startsAt.getTime() + d.expires_days * 86_400_000);
+    await admin.from("tenant_subscriptions").insert({
       tenant_id: tenant.id,
-      user_id: ownerUserId,
-      role: "owner",
-      is_active: true,
-    },
-    { onConflict: "tenant_id,user_id" }
-  );
-
-  // 4. Create Subscription
-  const startsAt = new Date();
-  const expiresAt = new Date(startsAt.getTime() + d.expires_days * 86_400_000);
-  await admin.from("tenant_subscriptions").insert({
-    tenant_id: tenant.id,
-    plan_id: d.plan_id,
-    status: d.status === "trial" ? "trial" : "active",
-    branch_limit: d.branch_limit,
-    device_limit: d.device_limit,
-    starts_at: startsAt.toISOString(),
-    expires_at: expiresAt.toISOString(),
-  });
-
-  // 5. Seed Default Tenant Settings
-  await admin.from("settings").upsert(
-    [
-      { tenant_id: tenant.id, key: "brand_name", value: d.name.trim() },
-      { tenant_id: tenant.id, key: "currency", value: "EGP" },
-      { tenant_id: tenant.id, key: "pos_schema_version", value: "1.0.0" },
-      { tenant_id: tenant.id, key: "low_stock_threshold", value: 5 },
-      { tenant_id: tenant.id, key: "paper_width", value: 80 },
-      { tenant_id: tenant.id, key: "receipt_footer", value: "شكراً لتسوقكم معنا" },
-      { tenant_id: tenant.id, key: "return_policy", value: "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة" },
-    ],
-    { onConflict: "tenant_id,key" }
-  );
-
-  // 6. Optional Initial POS License
-  let generatedCode: string | null = null;
-  if (d.initial_device_name?.trim()) {
-    generatedCode = generateActivationCode();
-    await admin.from("licenses").insert({
-      tenant_id: tenant.id,
-      activation_code: generatedCode,
-      device_name: d.initial_device_name.trim(),
-      device_prefix: "P1",
-      status: "unpaired",
-    });
-  }
-
-  // 7. Audit Log (never log plaintext password)
-  await writePlatformAuditLog({
-    actorId: session.userId,
-    actorEmail: session.email,
-    action: "client_and_owner_created",
-    targetTenantId: tenant.id,
-    targetTenantName: tenant.name,
-    metadata: {
-      slug: tenant.slug,
       plan_id: d.plan_id,
-      status: d.status,
-      owner_email: d.owner_email.trim(),
-      owner_account_status: ownerAccountStatus,
+      status: d.status === "trial" ? "trial" : "active",
       branch_limit: d.branch_limit,
       device_limit: d.device_limit,
-    },
-  });
+      starts_at: startsAt.toISOString(),
+      expires_at: expiresAt.toISOString(),
+    });
 
-  revalidatePath("/platform");
-  revalidatePath("/platform/tenants");
-  return { success: true, tenant, activation_code: generatedCode, ownerAccountStatus };
+    // 4b. Create default Main Branch
+    await admin.from("branches").insert({
+      tenant_id: tenant.id,
+      name: `${d.name.trim()} Main Branch`,
+      code: `${slug.slice(0, 4).toUpperCase()}-01`,
+      is_active: true,
+    });
+
+    // 5. Seed Default Tenant Settings
+    await admin.from("settings").upsert(
+      [
+        { tenant_id: tenant.id, key: "brand_name", value: d.name.trim() },
+        { tenant_id: tenant.id, key: "currency", value: "EGP" },
+        { tenant_id: tenant.id, key: "pos_schema_version", value: "1.0.0" },
+        { tenant_id: tenant.id, key: "low_stock_threshold", value: 5 },
+        { tenant_id: tenant.id, key: "paper_width", value: 80 },
+        { tenant_id: tenant.id, key: "receipt_footer", value: "شكراً لتسوقكم معنا" },
+        { tenant_id: tenant.id, key: "return_policy", value: "الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة" },
+      ],
+      { onConflict: "tenant_id,key" }
+    );
+
+    // 6. Optional Initial POS License
+    let generatedCode: string | null = null;
+    if (d.initial_device_name?.trim()) {
+      generatedCode = generateActivationCode();
+      await admin.from("licenses").insert({
+        tenant_id: tenant.id,
+        activation_code: generatedCode,
+        device_name: d.initial_device_name.trim(),
+        device_prefix: "P1",
+        status: "unpaired",
+      });
+    }
+
+    // 7. Audit Log (never log plaintext password)
+    await writePlatformAuditLog({
+      actorId: session.userId,
+      actorEmail: session.email,
+      action: "client_and_owner_created",
+      targetTenantId: tenant.id,
+      targetTenantName: tenant.name,
+      metadata: {
+        slug: tenant.slug,
+        plan_id: d.plan_id,
+        status: d.status,
+        owner_email: d.owner_email.trim(),
+        owner_account_status: ownerAccountStatus,
+        branch_limit: d.branch_limit,
+        device_limit: d.device_limit,
+      },
+    });
+
+    revalidatePath("/platform");
+    revalidatePath("/platform/tenants");
+    return { success: true, tenant, activation_code: generatedCode, ownerAccountStatus };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to create client",
+    };
+  }
 }
 
 export async function setTenantStatusAction(
