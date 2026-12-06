@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { PermissionsMap, StaffRole } from "@/lib/auth/permissions";
 
 export const DEFAULT_TENANT_ID = "e0000000-0000-4000-8000-000000000001";
@@ -33,9 +34,11 @@ export async function getTenantContext(): Promise<TenantContext | null> {
       return null;
     }
 
+    const db = createAdminClient() ?? supabase;
+
     let isPlatformAdmin = false;
     try {
-      const { data: pa } = await supabase
+      const { data: pa } = await db
         .from("platform_admins")
         .select("user_id")
         .eq("user_id", user.id)
@@ -47,7 +50,7 @@ export async function getTenantContext(): Promise<TenantContext | null> {
 
     // Primary path: tenant_members + tenants (Phase 9+)
     try {
-      const { data: membership, error: memErr } = await supabase
+      const { data: membership, error: memErr } = await db
         .from("tenant_members")
         .select("tenant_id, role, permissions, is_active, tenants(id, slug, name, status)")
         .eq("user_id", user.id)
@@ -78,11 +81,12 @@ export async function getTenantContext(): Promise<TenantContext | null> {
     }
 
     // Legacy fallback: staff_profiles (pre-Phase 9)
-    const { data: profile, error: profileError } = await supabase
+    const { data: profile, error: profileError } = await db
       .from("staff_profiles")
       .select("user_id, role, full_name")
       .eq("user_id", user.id)
-      .single();
+      .limit(1)
+      .maybeSingle();
 
     if (profileError || !profile) {
       return null;

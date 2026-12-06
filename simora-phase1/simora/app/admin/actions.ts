@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getStaffSession, requireStaff, requireAdmin } from "@/lib/auth/staff";
@@ -30,25 +31,29 @@ export async function loginAction(prevState: { error?: string } | null, formData
       return { error: "Invalid email or password." };
     }
 
-    // Verify staff or tenant membership (Phase 9 multi-tenant aware)
-    const { data: member } = await supabase
+    // Verify staff or tenant membership using admin client (avoids RLS/multi-row issues after signIn)
+    const db = createAdminClient() ?? supabase;
+    const { data: member } = await db
       .from("tenant_members")
       .select("role")
       .eq("user_id", authData.user.id)
       .eq("is_active", true)
+      .order("created_at", { ascending: true })
+      .limit(1)
       .maybeSingle();
 
     if (!member) {
       // Fallback check on staff_profiles for legacy records
-      const { data: profile } = await supabase
+      const { data: profile } = await db
         .from("staff_profiles")
         .select("role")
         .eq("user_id", authData.user.id)
+        .limit(1)
         .maybeSingle();
 
       if (!profile) {
         await supabase.auth.signOut();
-        return { error: "Access denied: this account does not have staff permissions." };
+        return { error: "غير مصرح: هذا الحساب غير مربوط بمتجر أو لا يملك صلاحيات دخول." };
       }
     }
   } catch (err: unknown) {
