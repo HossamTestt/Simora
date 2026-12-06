@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" fill="none">
+  <!-- Stylized Samaka tail emblem inspired by the storefront sign -->
+  <path
+    d="M32 42 C32 31, 27 24, 15 19 C9 16.5, 6 11, 8 6 C13 8, 19 11, 24 16 C27.5 19.5, 30 23.5, 32 28 C34 23.5, 36.5 19.5, 40 16 C45 11, 51 8, 56 6 C58 11, 55 16.5, 49 19 C37 24, 32 31, 32 42 Z"
+    fill="#111111"
+  />
+  <path
+    d="M25 42 C28 40, 36 40, 39 42"
+    stroke="#111111"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+</svg>

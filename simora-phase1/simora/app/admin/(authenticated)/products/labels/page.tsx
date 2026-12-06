@@ -12,8 +12,29 @@ export default async function LabelsPage() {
       id, sku, barcode, size, color, stock,
       products (name_en, name_ar, price, sale_price)
     `)
+    .eq("tenant_id", session.tenantId)
     .not("barcode", "is", null)
     .neq("barcode", "");
+
+  let logoUrl: string | null = null;
+  try {
+    const { data: logoSetting } = await supabase
+      .from("settings")
+      .select("value")
+      .eq("tenant_id", session.tenantId)
+      .eq("key", "store_logo_url")
+      .maybeSingle();
+    if (logoSetting?.value && typeof logoSetting.value === "string") {
+      logoUrl = logoSetting.value;
+    }
+  } catch {
+    logoUrl = null;
+  }
+
+  const shopName = session.tenantName || "SIMORA";
+  if (!logoUrl && shopName.toLowerCase().includes("samaka")) {
+    logoUrl = "/samaka-logo.svg";
+  }
 
   const variants = (rawVariants || []).map((v) => {
     const p = Array.isArray(v.products) ? v.products[0] : v.products;
@@ -30,5 +51,5 @@ export default async function LabelsPage() {
     };
   });
 
-  return <BarcodeLabels variants={variants} shopName={session.tenantName || "SIMORA"} />;
+  return <BarcodeLabels variants={variants} shopName={shopName} logoUrl={logoUrl} />;
 }

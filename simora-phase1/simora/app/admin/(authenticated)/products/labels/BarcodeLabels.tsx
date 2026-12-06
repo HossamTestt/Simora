@@ -21,9 +21,11 @@ type LabelTemplate = "50x30" | "40x25" | "a4_3x8";
 export default function BarcodeLabels({
   variants,
   shopName = "SIMORA",
+  logoUrl = null,
 }: {
   variants: LabelVariant[];
   shopName?: string;
+  logoUrl?: string | null;
 }) {
   const [template, setTemplate] = useState<LabelTemplate>("50x30");
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
@@ -202,15 +204,22 @@ export default function BarcodeLabels({
                 className="border border-line bg-white p-1.5 flex flex-col items-center justify-between text-center overflow-hidden"
               >
                 <div className="w-full flex items-center justify-between text-[8px] font-bold px-1">
-                  <span>{shopName}</span>
-                  <span className="font-mono">{v.price.toLocaleString()} EGP</span>
+                  <span className="flex items-center gap-1 min-w-0">
+                    {logoUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={logoUrl} alt={shopName} className="h-3 w-auto object-contain shrink-0" />
+                    )}
+                    <span className="uppercase tracking-wide font-extrabold truncate">{shopName}</span>
+                  </span>
+                  <span className="font-mono shrink-0">{v.price.toLocaleString()} EGP</span>
                 </div>
                 <div className="font-semibold text-[10px] leading-tight truncate w-full px-1" dir="rtl">
                   {v.product_name_ar || v.product_name_en}
                 </div>
-                {(v.size || v.color) && (
-                  <div className="text-[8px] text-stone-600">
-                    {[v.size, v.color].filter(Boolean).join(" / ")} {v.sku ? `· ${v.sku}` : ""}
+                {(v.size || v.color || v.sku) && (
+                  <div className="text-[8px] text-stone-600 truncate max-w-full px-1">
+                    {[v.size, v.color].filter(Boolean).join(" / ")}
+                    {v.sku ? `${v.size || v.color ? " · " : ""}${v.sku}` : ""}
                   </div>
                 )}
                 <div
