@@ -1,8 +1,19 @@
 import db from './db/schema';
 
+function getInstallTag(): string {
+  if (typeof localStorage !== 'undefined') {
+    const existing = localStorage.getItem('simora_pos_install_tag');
+    if (existing) return existing;
+    const tag = Math.random().toString(36).substring(2, 6).toUpperCase();
+    localStorage.setItem('simora_pos_install_tag', tag);
+    return tag;
+  }
+  return 'POS1';
+}
+
 /**
- * Generates a strictly gap-free sequential receipt number per device:
- * Format: {devicePrefix}-{00001}
+ * Generates a gap-free sequential receipt number per device/install:
+ * Format: {devicePrefix}-{installTag}-{00001}
  */
 export async function nextReceiptNumber(devicePrefix: string): Promise<string> {
   const key = `receipt_seq_${devicePrefix}`;
@@ -17,7 +28,7 @@ export async function nextReceiptNumber(devicePrefix: string): Promise<string> {
   });
 
   const padded = String(nextSeq).padStart(5, '0');
-  return `${devicePrefix}-${padded}`;
+  return `${devicePrefix}-${getInstallTag()}-${padded}`;
 }
 
 export async function nextReturnNumber(devicePrefix: string): Promise<string> {

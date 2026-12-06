@@ -125,6 +125,22 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
             if (!firstError && res.error) {
               firstError = res.error;
             }
+            // Auto-heal receipt_no collision from reinstalled/reset local counters
+            if (res.error && res.error.includes('sales_tenant_receipt_unique') && item.type === 'sale') {
+              const saleId = String(item.payload.id ?? crypto.randomUUID());
+              const suffix = saleId.slice(0, 4).toUpperCase();
+              const oldReceipt = String(item.payload.receipt_no ?? 'P1');
+              const patchedReceipt = `${oldReceipt}-${suffix}`;
+              const updatedPayload = { ...item.payload, receipt_no: patchedReceipt };
+              await db.outbox.update(item.id, {
+                payload: updatedPayload,
+                attempts: 0,
+                next_retry_at: nowIso,
+                last_error: undefined,
+              });
+              await db.sales.update(saleId, { receipt_no: patchedReceipt }).catch(() => {});
+              continue;
+            }
             const attempts = item.attempts + 1;
             const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
             await db.outbox.update(item.id, {
