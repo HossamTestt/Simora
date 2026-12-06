@@ -1,0 +1,86 @@
+name: Simora CI & Security Gate
+
+on:
+  push:
+    branches: [main, release-hardening]
+  pull_request:
+    branches: [main, release-hardening]
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan git history & working tree for leaked secrets
+        run: |
+          if git grep -nE "(sb_secret_[A-Za-z0-9_]{10,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)" ; then
+            echo "ERROR: Secret token detected in repository!"
+            exit 1
+          fi
+
+  dashboard-and-db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_test_password
+          POSTGRES_DB: simora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: simora-phase1/simora/package-lock.json
+      - name: Install Dashboard dependencies (strict npm ci)
+        working-directory: simora-phase1/simora
+        run: npm ci
+      - name: TypeScript & Unit Tests
+        working-directory: simora-phase1/simora
+        run: |
+          npx tsc --noEmit
+          npm test
+      - name: Apply ordered migrations & run DB integration tests
+        working-directory: simora-phase1/simora
+        env:
+          DATABASE_URL: postgresql://postgres:postgres_test_password@localhost:5432/simora_test
+        run: npm run test:db
+      - name: Next.js Production Build
+        working-directory: simora-phase1/simora
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+        run: npx next build --webpack
+
+  pos-build-and-bundle-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/pos/package-lock.json
+      - name: Install & Build POS
+        working-directory: apps/pos
+        run: |
+          npm ci
+          npm run build
+      - name: Fail if service_role or sb_secret leaks into POS bundle
+        working-directory: apps/pos
+        run: |
+          if grep -rnE "(service_role|sb_secret)" dist/ ; then
+            echo "ERROR: Secret key reference leaked into POS client bundle!"
+            exit 1
+          fi

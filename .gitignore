@@ -22,7 +22,11 @@ yarn-error.log*
 
 # Environment files
 **/.env*
+*.env*
 !**/.env.example
+* - Copy*
+*.pem
+*.key
 
 # OS and IDE files
 .DS_Store
