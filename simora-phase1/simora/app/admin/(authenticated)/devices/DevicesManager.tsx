@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   createDeviceAction,
   toggleDeviceAction,
@@ -134,6 +134,10 @@ export default function DevicesManager({
         pin: agentPin || undefined,
         assigned_device_id: agentDeviceId || undefined,
       });
+      if (!res.success) {
+        setAgentMsg({ text: res.error, error: true });
+        return;
+      }
       setAgentName("");
       setAgentEmail("");
       setAgentPassword("");
@@ -328,6 +332,8 @@ export default function DevicesManager({
             <label className="block text-xs text-muted mb-1">معرف الجهاز (Device ID)</label>
             <input
               type="text"
+              name="pos_device_identifier"
+              autoComplete="off"
               value={id}
               onChange={(e) => setId(e.target.value)}
               placeholder="مثال: POS-02"
@@ -362,6 +368,8 @@ export default function DevicesManager({
             <label className="block text-xs text-muted mb-1">كلمة مرور الجهاز (Device Password)</label>
             <input
               type="password"
+              name="pos_device_secret"
+              autoComplete="new-password"
               value={devicePassword}
               onChange={(e) => setDevicePassword(e.target.value)}
               placeholder="4+ أحرف أو أرقام"
@@ -1091,6 +1099,8 @@ export default function DevicesManager({
               <label className="block text-xs text-muted mb-1">البريد الإلكتروني للدخول *</label>
               <input
                 type="email"
+                name="pos_agent_email"
+                autoComplete="off"
                 value={agentEmail}
                 onChange={(e) => setAgentEmail(e.target.value)}
                 required
@@ -1103,6 +1113,8 @@ export default function DevicesManager({
               <label className="block text-xs text-muted mb-1">كلمة المرور (8 أحرف فأكثر) *</label>
               <input
                 type="password"
+                name="pos_agent_password"
+                autoComplete="new-password"
                 value={agentPassword}
                 onChange={(e) => setAgentPassword(e.target.value)}
                 required
@@ -1211,8 +1223,8 @@ export default function DevicesManager({
                 agentReports.map((ag) => {
                   const isExpanded = expandedAgentId === ag.cashier_id;
                   return (
-                    <>
-                      <tr key={ag.cashier_id} className="border-b border-line hover:bg-sand/10">
+                    <Fragment key={ag.cashier_id}>
+                      <tr className="border-b border-line hover:bg-sand/10">
                         <td className="px-4 py-2.5 font-semibold">{ag.cashier_name}</td>
                         <td className="px-4 py-2.5">
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-line bg-sand/20">
@@ -1270,7 +1282,7 @@ export default function DevicesManager({
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   );
                 })
               )}

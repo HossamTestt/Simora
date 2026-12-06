@@ -303,94 +303,116 @@ export async function createPosAgentAccountAction(input: {
   pin?: string;
   assigned_device_id?: string;
   permissions?: PermissionsMap;
-}) {
-  const session = await requireOwner();
-  const parsed = createPosAgentSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message || "بيانات غير صالحة");
-  }
-
-  const data = parsed.data;
-  const admin = createAdminClient();
-  if (!admin) {
-    throw new Error("تعذر الاتصال بخدمة إنشاء الحسابات (Service Role غير مهيأ)");
-  }
-
-  const { data: createdAuth, error: authError } = await admin.auth.admin.createUser({
-    email: data.email,
-    password: data.password,
-    email_confirm: true,
-    user_metadata: {
-      full_name: data.full_name,
-      assigned_device_id: data.assigned_device_id || null,
-    },
-  });
-
-  if (authError || !createdAuth?.user) {
-    const msg = authError?.message?.toLowerCase() || "";
-    if (msg.includes("already") || msg.includes("exists") || msg.includes("registered")) {
-      throw new Error("هذا البريد الإلكتروني مسجل بالفعل — يرجى استخدام بريد إلكتروني جديد للموظف");
-    }
-    throw new Error(authError?.message || "فشل إنشاء حساب الدخول للموظف");
-  }
-
-  const newUserId = createdAuth.user.id;
-  const resolvedPerms = resolvePermissions(
-    data.role,
-    (data.permissions as PermissionsMap | undefined) ?? defaultPermissionsForRole(data.role)
-  );
-
+}): Promise<
+  | { success: true; userId: string; email: string }
+  | { success: false; error: string }
+> {
   try {
-    const { error: memberErr } = await admin.from("tenant_members").insert({
-      tenant_id: session.tenantId,
-      user_id: newUserId,
-      role: data.role,
-      permissions: resolvedPerms,
-      is_active: true,
-    });
-    if (memberErr) throw new Error(memberErr.message);
+    const session = await requireOwner();
+    const parsed = createPosAgentSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message || "بيانات غير صالحة" };
+    }
 
-    const { error: profileErr } = await admin.from("staff_profiles").upsert(
-      {
+    const data = parsed.data;
+    const admin = createAdminClient();
+    if (!admin) {
+      return {
+        success: false,
+        error: "تعذر الاتصال بخدمة إنشاء الحسابات (Service Role غير مهيأ)",
+      };
+    }
+
+    const { data: createdAuth, error: authError } = await admin.auth.admin.createUser({
+      email: data.email,
+      password: data.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: data.full_name,
+        assigned_device_id: data.assigned_device_id || null,
+      },
+    });
+
+    if (authError || !createdAuth?.user) {
+      const msg = authError?.message?.toLowerCase() || "";
+      if (msg.includes("already") || msg.includes("exists") || msg.includes("registered")) {
+        return {
+          success: false,
+          error: "هذا البريد الإلكتروني مسجل بالفعل — يرجى استخدام بريد إلكتروني جديد للموظف",
+        };
+      }
+      return {
+        success: false,
+        error: authError?.message || "فشل إنشاء حساب الدخول للموظف",
+      };
+    }
+
+    const newUserId = createdAuth.user.id;
+    const resolvedPerms = resolvePermissions(
+      data.role,
+      (data.permissions as PermissionsMap | undefined) ?? defaultPermissionsForRole(data.role)
+    );
+
+    try {
+      const { error: memberErr } = await admin.from("tenant_members").insert({
+        tenant_id: session.tenantId,
         user_id: newUserId,
         role: data.role,
-        full_name: data.full_name,
         permissions: resolvedPerms,
+        is_active: true,
+      });
+      if (memberErr) throw new Error(memberErr.message);
+
+      const { error: profileErr } = await admin.from("staff_profiles").upsert(
+        {
+          user_id: newUserId,
+          role: data.role,
+          full_name: data.full_name,
+          permissions: resolvedPerms,
+        },
+        { onConflict: "user_id" }
+      );
+      if (profileErr) throw new Error(profileErr.message);
+
+      const { error: posStaffErr } = await admin.from("pos_staff").insert({
+        tenant_id: session.tenantId,
+        auth_user_id: newUserId,
+        full_name: data.full_name,
+        role: data.role,
+        pin_hash: hashPinServer(data.pin || crypto.randomInt(100000, 999999).toString()),
+        permissions: resolvedPerms,
+        is_active: true,
+      });
+      if (posStaffErr) throw new Error(posStaffErr.message);
+    } catch (err) {
+      await admin.auth.admin.deleteUser(newUserId).catch(() => {});
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "فشل ربط حساب الموظف بالمتجر",
+      };
+    }
+
+    await writeAuditLog({
+      tenantId: session.tenantId,
+      actorId: session.user.id,
+      actorEmail: session.user.email,
+      action: "create_pos_agent_account",
+      entityType: "pos_staff",
+      entityId: newUserId,
+      newValues: {
+        email: data.email,
+        full_name: data.full_name,
+        role: data.role,
+        assigned_device_id: data.assigned_device_id || null,
       },
-      { onConflict: "user_id" }
-    );
-    if (profileErr) throw new Error(profileErr.message);
-
-    const { error: posStaffErr } = await admin.from("pos_staff").insert({
-      tenant_id: session.tenantId,
-      auth_user_id: newUserId,
-      full_name: data.full_name,
-      role: data.role,
-      pin_hash: hashPinServer(data.pin || crypto.randomInt(100000, 999999).toString()),
-      permissions: resolvedPerms,
-      is_active: true,
     });
-    if (posStaffErr) throw new Error(posStaffErr.message);
+
+    revalidatePath("/admin/devices");
+    return { success: true, userId: newUserId, email: data.email };
   } catch (err) {
-    await admin.auth.admin.deleteUser(newUserId).catch(() => {});
-    throw new Error(err instanceof Error ? err.message : "فشل ربط حساب الموظف بالمتجر");
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "حدث خطأ غير متوقع أثناء إنشاء الحساب",
+    };
   }
-
-  await writeAuditLog({
-    tenantId: session.tenantId,
-    actorId: session.user.id,
-    actorEmail: session.user.email,
-    action: "create_pos_agent_account",
-    entityType: "pos_staff",
-    entityId: newUserId,
-    newValues: {
-      email: data.email,
-      full_name: data.full_name,
-      role: data.role,
-      assigned_device_id: data.assigned_device_id || null,
-    },
-  });
-
-  revalidatePath("/admin/devices");
-  return { success: true, userId: newUserId, email: data.email };
 }
