@@ -150,7 +150,7 @@ export async function updatePosStaffAction(input: {
   permissions: PermissionsMap;
   is_active: boolean;
 }) {
-  await requireOwner();
+  const session = await requireOwner();
   const supabase = await createClient();
 
   const updateData: Record<string, unknown> = {
@@ -175,7 +175,8 @@ export async function updatePosStaffAction(input: {
   const { error } = await supabase
     .from("pos_staff")
     .update(updateData)
-    .eq("id", input.id);
+    .eq("id", input.id)
+    .eq("tenant_id", session.tenantId);
 
   if (error) throw new Error(error.message);
   revalidatePath("/admin/devices");
@@ -183,10 +184,14 @@ export async function updatePosStaffAction(input: {
 }
 
 export async function deletePosStaffAction(id: string) {
-  await requireOwner();
+  const session = await requireOwner();
   const supabase = await createClient();
 
-  const { error } = await supabase.from("pos_staff").delete().eq("id", id);
+  const { error } = await supabase
+    .from("pos_staff")
+    .delete()
+    .eq("id", id)
+    .eq("tenant_id", session.tenantId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin/devices");
   return { success: true };
@@ -202,20 +207,35 @@ export async function updateWebStaffPermissionsAction(input: {
     throw new Error("لا يمكن تخفيض صلاحية حساب المالك الحالي");
   }
 
+  const mergedPerms = {
+    ...defaultPermissionsForRole(input.role),
+    ...input.permissions,
+    manage_staff: input.role === "owner",
+  };
+
   const supabase = await createClient();
   const { error } = await supabase
     .from("staff_profiles")
     .update({
       role: input.role,
-      permissions: {
-        ...defaultPermissionsForRole(input.role),
-        ...input.permissions,
-        manage_staff: input.role === "owner",
-      },
+      permissions: mergedPerms,
     })
     .eq("user_id", input.user_id);
 
   if (error) throw new Error(error.message);
+
+  const admin = createAdminClient();
+  if (admin) {
+    await admin
+      .from("tenant_members")
+      .update({
+        role: input.role,
+        permissions: mergedPerms,
+      })
+      .eq("tenant_id", session.tenantId)
+      .eq("user_id", input.user_id);
+  }
+
   revalidatePath("/admin/devices");
   return { success: true };
 }

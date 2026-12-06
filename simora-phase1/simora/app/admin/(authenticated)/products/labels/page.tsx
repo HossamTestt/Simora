@@ -1,9 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/staff";
+import { getLang } from "@/lib/lang";
 import BarcodeLabels from "./BarcodeLabels";
 
 export default async function LabelsPage() {
   const session = await requireStaff();
+  const lang = await getLang();
   const supabase = await createClient();
 
   const { data: rawVariants } = await supabase
@@ -51,5 +53,5 @@ export default async function LabelsPage() {
     };
   });
 
-  return <BarcodeLabels variants={variants} shopName={shopName} logoUrl={logoUrl} />;
+  return <BarcodeLabels variants={variants} shopName={shopName} logoUrl={logoUrl} lang={lang} />;
 }

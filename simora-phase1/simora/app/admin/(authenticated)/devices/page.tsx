@@ -1,11 +1,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/staff";
+import { getLang } from "@/lib/lang";
 import DevicesManager from "./DevicesManager";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDevicesPage() {
   const session = await requireAdmin();
+  const lang = await getLang();
+  const isAr = lang === "ar";
   const supabase = await createClient();
 
   let devices: Array<{
@@ -275,13 +278,18 @@ export default async function AdminDevicesPage() {
   return (
     <div className="space-y-6">
       <div className="pb-4 border-b border-line">
-        <h1 className="text-2xl font-display tracking-wider">POS Devices, Staff & Shift Handover</h1>
+        <h1 className="text-2xl font-display tracking-wider">
+          {isAr ? "أجهزة الكاشير والموظفون والورديات" : "POS Devices, Staff & Shift Handover"}
+        </h1>
         <p className="text-xs text-muted mt-1">
-          إدارة أجهزة الكاشير بكلمات المرور، أكواد التفعيل، إضافة الموظفين بأرقام الوردية، تعديل الصلاحيات، وسجل استلام وتسليم الورديات
+          {isAr
+            ? "إدارة أجهزة الكاشير، أكواد التفعيل، حسابات الموظفين وأرقام الوردية، تعديل الصلاحيات، وسجل استلام وتسليم الورديات ومبيعات كل كاشير"
+            : "Manage POS terminals, activation codes, cashier accounts & PINs, staff permissions, shift handovers, and per-agent sales"}
         </p>
       </div>
 
       <DevicesManager
+        lang={lang}
         currentRole={session.profile.role}
         devices={devices}
         webStaff={webStaff}

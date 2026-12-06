@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
+import type { Lang } from "@/lib/i18n";
 import {
   createDeviceAction,
   toggleDeviceAction,
@@ -92,6 +93,7 @@ interface AgentReportRow {
 }
 
 export default function DevicesManager({
+  lang = "ar",
   currentRole,
   devices,
   webStaff,
@@ -100,6 +102,7 @@ export default function DevicesManager({
   licenses = [],
   agentReports = [],
 }: {
+  lang?: Lang;
   currentRole: StaffRole;
   devices: DeviceRow[];
   webStaff: WebStaffRow[];
@@ -109,6 +112,8 @@ export default function DevicesManager({
   agentReports?: AgentReportRow[];
 }) {
   const isOwner = currentRole === "owner";
+  const isAr = lang === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
 
   // POS Agent Auth Account state
   const [agentName, setAgentName] = useState("");
@@ -144,7 +149,9 @@ export default function DevicesManager({
       setAgentPin("");
       setAgentDeviceId("");
       setAgentMsg({
-        text: `تم إنشاء حساب الكاشير بنجاح (${res.email}) — يمكنه الآن تسجيل الدخول على نفس الماكينة واستكمال العمل.`,
+        text: isAr
+          ? `تم إنشاء حساب الكاشير بنجاح (${res.email}) — يمكنه الآن تسجيل الدخول على نفس الماكينة واستكمال العمل.`
+          : `Cashier account created (${res.email}) — they can now sign in on the same terminal and resume.`,
       });
     } catch (err) {
       setAgentMsg({
@@ -320,11 +327,11 @@ export default function DevicesManager({
   }
 
   return (
-    <div className="space-y-8" dir="rtl">
+    <div className="space-y-8" dir={isAr ? "rtl" : "ltr"}>
       {/* 1. Register POS Device Form */}
       <form onSubmit={handleAddDevice} className="bg-white border border-line p-6 space-y-4">
         <h2 className="text-sm font-bold uppercase tracking-wider">
-          تسجيل جهاز كاشير جديد بكلمة مرور (Register POS Device)
+          {t("تسجيل جهاز كاشير جديد بكلمة مرور", "Register POS Device")}
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1077,26 +1084,29 @@ export default function DevicesManager({
         <div className="bg-white border border-line p-5 space-y-4">
           <div className="border-b border-line pb-3">
             <h2 className="text-sm font-bold uppercase tracking-wider">
-              إنشاء حساب دخول لموظف كاشير (POS Agent Email &amp; Password)
+              {t("إنشاء حساب دخول لموظف كاشير", "Create POS Agent Account (Email & Password)")}
             </h2>
             <p className="text-xs text-muted mt-1">
-              أنشئ بريد إلكتروني وكلمة مرور لكل موظف كاشير (مثل موظف الشيفت الليلي). عند تسجيل دخوله على نفس جهاز الكاشير، يستكمل العمل على نفس رقم الماكينة مع تسجيل مبيعاته باسمه وحسابه بشكل مستقل.
+              {t(
+                "أنشئ بريد إلكتروني وكلمة مرور لكل موظف كاشير (مثل موظف الشيفت الليلي). عند تسجيل دخوله على نفس جهاز الكاشير، يستكمل العمل على نفس رقم الماكينة مع تسجيل مبيعاته باسمه وحسابه بشكل مستقل.",
+                "Create an email and password for each cashier (e.g., night shift). When they sign in on the same POS terminal, they continue on the same machine number with sales tracked under their own account."
+              )}
             </p>
           </div>
 
           <form onSubmit={handleCreatePosAgent} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs text-muted mb-1">اسم الموظف الكامل *</label>
+              <label className="block text-xs text-muted mb-1">{t("اسم الموظف الكامل *", "Full Name *")}</label>
               <input
                 value={agentName}
                 onChange={(e) => setAgentName(e.target.value)}
                 required
-                placeholder="مثال: أحمد محمود (شيفت مسائي)"
+                placeholder={t("مثال: أحمد محمود (شيفت مسائي)", "e.g. Ahmed Mahmoud (Night Shift)")}
                 className="w-full border border-line px-3 py-2 text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">البريد الإلكتروني للدخول *</label>
+              <label className="block text-xs text-muted mb-1">{t("البريد الإلكتروني للدخول *", "Login Email *")}</label>
               <input
                 type="email"
                 name="pos_agent_email"
@@ -1110,7 +1120,7 @@ export default function DevicesManager({
               />
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">كلمة المرور (8 أحرف فأكثر) *</label>
+              <label className="block text-xs text-muted mb-1">{t("كلمة المرور (8 أحرف فأكثر) *", "Password (8+ chars) *")}</label>
               <input
                 type="password"
                 name="pos_agent_password"
@@ -1125,34 +1135,34 @@ export default function DevicesManager({
               />
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">الصلاحية</label>
+              <label className="block text-xs text-muted mb-1">{t("الصلاحية", "Role")}</label>
               <select
                 value={agentRole}
                 onChange={(e) => setAgentRole(e.target.value as "staff" | "admin")}
                 className="w-full border border-line px-3 py-2 text-sm bg-white"
               >
-                <option value="staff">كاشير POS (Staff)</option>
-                <option value="admin">مدير فرع (Admin)</option>
+                <option value="staff">{t("كاشير", "POS Cashier (Staff)")}</option>
+                <option value="admin">{t("مدير فرع", "Branch Admin")}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">رقم الوردية السريع PIN (اختياري)</label>
+              <label className="block text-xs text-muted mb-1">{t("رقم الوردية السريع (اختياري)", "Quick Shift PIN (optional)")}</label>
               <input
                 value={agentPin}
                 onChange={(e) => setAgentPin(e.target.value)}
                 dir="ltr"
-                placeholder="مثال: 1234"
+                placeholder={t("مثال: 1234", "e.g. 1234")}
                 className="w-full border border-line px-3 py-2 text-sm font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">الجهاز المخصص (اختياري)</label>
+              <label className="block text-xs text-muted mb-1">{t("الجهاز المخصص (اختياري)", "Assigned Device (optional)")}</label>
               <select
                 value={agentDeviceId}
                 onChange={(e) => setAgentDeviceId(e.target.value)}
                 className="w-full border border-line px-3 py-2 text-sm bg-white"
               >
-                <option value="">أي جهاز مفعل في المتجر</option>
+                <option value="">{t("أي جهاز مفعل في المتجر", "Any active store device")}</option>
                 {devices.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name} ({d.prefix})
@@ -1166,7 +1176,7 @@ export default function DevicesManager({
                 disabled={agentLoading}
                 className="px-5 py-2 bg-black text-white text-sm font-medium cursor-pointer disabled:opacity-50"
               >
-                {agentLoading ? "جاري إنشاء الحساب..." : "+ إنشاء حساب كاشير"}
+                {agentLoading ? t("جاري إنشاء الحساب...", "Creating account...") : t("+ إنشاء حساب كاشير", "+ Create Cashier Account")}
               </button>
             </div>
           </form>
@@ -1190,33 +1200,38 @@ export default function DevicesManager({
         <div className="p-4 border-b border-line flex items-center justify-between">
           <div>
             <div className="font-bold text-xs uppercase tracking-wider">
-              تقرير مبيعات وحركات كل كاشير (Per-Agent POS Sales &amp; Activity)
+              {t("تقرير مبيعات وحركات كل كاشير", "Per-Agent POS Sales & Activity")}
             </div>
             <p className="text-[11px] text-muted mt-0.5">
-              يعرض إجمالي الفواتير والمبيعات المسجلة لكل حساب كاشير على حدة والأجهزة المستخدمة
+              {t(
+                "يعرض إجمالي الفواتير والمبيعات المسجلة لكل حساب كاشير على حدة والأجهزة المستخدمة",
+                "Shows total receipts, sales revenue, and devices used per cashier account"
+              )}
             </p>
           </div>
-          <span className="text-xs text-muted font-mono">{agentReports.length} حساب</span>
+          <span className="text-xs text-muted font-mono">
+            {agentReports.length} {t("حساب", "accounts")}
+          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-sand/20 border-b border-line">
-                <th className="text-start px-4 py-2 font-semibold text-muted">الموظف / الكاشير</th>
-                <th className="text-start px-4 py-2 font-semibold text-muted">الدور</th>
-                <th className="text-start px-4 py-2 font-semibold text-muted">عدد الفواتير</th>
-                <th className="text-start px-4 py-2 font-semibold text-muted">إجمالي المبيعات</th>
-                <th className="text-start px-4 py-2 font-semibold text-muted">الأجهزة المستخدمة</th>
-                <th className="text-start px-4 py-2 font-semibold text-muted">آخر حركة بيع</th>
-                <th className="text-center px-4 py-2 font-semibold text-muted">التفاصيل</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("الموظف / الكاشير", "Staff / Cashier")}</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("الدور", "Role")}</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("عدد الفواتير", "Receipts")}</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("إجمالي المبيعات", "Total Sales")}</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("الأجهزة المستخدمة", "Devices")}</th>
+                <th className="text-start px-4 py-2 font-semibold text-muted">{t("آخر حركة بيع", "Last Sale")}</th>
+                <th className="text-center px-4 py-2 font-semibold text-muted">{t("التفاصيل", "Details")}</th>
               </tr>
             </thead>
             <tbody>
               {agentReports.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-muted">
-                    لا توجد مبيعات مسجلة بعد
+                    {t("لا توجد مبيعات مسجلة بعد", "No sales recorded yet")}
                   </td>
                 </tr>
               ) : (
@@ -1239,7 +1254,7 @@ export default function DevicesManager({
                           {ag.devices_used.length > 0 ? ag.devices_used.join(", ") : "—"}
                         </td>
                         <td className="px-4 py-2.5 font-mono text-muted">
-                          {ag.last_sale_at ? new Date(ag.last_sale_at).toLocaleString("ar-EG") : "—"}
+                          {ag.last_sale_at ? new Date(ag.last_sale_at).toLocaleString(isAr ? "ar-EG" : "en-US") : "—"}
                         </td>
                         <td className="px-4 py-2.5 text-center">
                           {ag.recent_receipts.length > 0 ? (
@@ -1248,7 +1263,9 @@ export default function DevicesManager({
                               onClick={() => setExpandedAgentId(isExpanded ? null : ag.cashier_id)}
                               className="text-blue-700 underline cursor-pointer"
                             >
-                              {isExpanded ? "إخفاء الفواتير" : `عرض آخر ${ag.recent_receipts.length} فواتير`}
+                              {isExpanded
+                                ? t("إخفاء الفواتير", "Hide receipts")
+                                : t(`عرض آخر ${ag.recent_receipts.length} فواتير`, `View last ${ag.recent_receipts.length}`)}
                             </button>
                           ) : (
                             <span className="text-muted">—</span>
@@ -1259,7 +1276,7 @@ export default function DevicesManager({
                         <tr key={`${ag.cashier_id}-details`} className="bg-sand/10 border-b border-line">
                           <td colSpan={7} className="px-6 py-3">
                             <div className="text-[11px] font-bold text-muted mb-2">
-                              آخر حركات البيع لـ {ag.cashier_name}:
+                              {t(`آخر حركات البيع لـ ${ag.cashier_name}:`, `Recent sales by ${ag.cashier_name}:`)}
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                               {ag.recent_receipts.map((rec) => (
@@ -1270,7 +1287,7 @@ export default function DevicesManager({
                                   <div>
                                     <div className="font-mono font-semibold">{rec.receipt_no}</div>
                                     <div className="text-muted font-mono">
-                                      {rec.device_id} · {new Date(rec.created_at).toLocaleString("ar-EG")}
+                                      {rec.device_id} · {new Date(rec.created_at).toLocaleString(isAr ? "ar-EG" : "en-US")}
                                     </div>
                                   </div>
                                   <div className="font-mono font-bold">

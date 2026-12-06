@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { Lang } from "@/lib/i18n";
 import { barcodeToSVG } from "@/lib/code128";
 import { ean13ToSVG, isValidEan13 } from "@/lib/ean13";
 
@@ -22,11 +23,15 @@ export default function BarcodeLabels({
   variants,
   shopName = "SIMORA",
   logoUrl = null,
+  lang = "ar",
 }: {
   variants: LabelVariant[];
   shopName?: string;
   logoUrl?: string | null;
+  lang?: Lang;
 }) {
+  const isAr = lang === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
   const [template, setTemplate] = useState<LabelTemplate>("50x30");
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
@@ -113,9 +118,17 @@ export default function BarcodeLabels({
       <div className="space-y-6">
         <div className="no-print pb-4 border-b border-line flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-display tracking-wider">طباعة ملصقات الباركود</h1>
+            <h1 className="text-2xl font-display tracking-wider">
+              {t("طباعة ملصقات الباركود", "Print Barcode Labels")}
+            </h1>
             <p className="text-xs text-muted mt-1">
-              {expandedLabels.length} ملصق جاهز للطباعة ({template === "50x30" ? "50×30 مم" : template === "40x25" ? "40×25 مم" : "A4 3×8"})
+              {expandedLabels.length} {t("ملصق جاهز للطباعة", "labels ready")} (
+              {template === "50x30"
+                ? t("50×30 مم", "50×30 mm")
+                : template === "40x25"
+                ? t("40×25 مم", "40×25 mm")
+                : "A4 3×8"}
+              )
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -124,15 +137,15 @@ export default function BarcodeLabels({
               onChange={(e) => setTemplate(e.target.value as LabelTemplate)}
               className="h-10 px-3 border border-line bg-white text-xs font-medium"
             >
-              <option value="50x30">ملصق حراري 50×30 مم</option>
-              <option value="40x25">ملصق حراري 40×25 مم</option>
-              <option value="a4_3x8">ورق A4 (3×8 ملصقات)</option>
+              <option value="50x30">{t("ملصق حراري 50×30 مم", "Thermal Label 50×30 mm")}</option>
+              <option value="40x25">{t("ملصق حراري 40×25 مم", "Thermal Label 40×25 mm")}</option>
+              <option value="a4_3x8">{t("ورق A4 (3×8 ملصقات)", "A4 Sheet (3×8 Labels)")}</option>
             </select>
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="بحث بالاسم / SKU / الباركود..."
+              placeholder={t("بحث بالاسم / SKU / الباركود...", "Search name / SKU / barcode...")}
               className="h-10 px-3 border border-line bg-white text-xs w-52"
             />
             <button
@@ -140,7 +153,7 @@ export default function BarcodeLabels({
               disabled={expandedLabels.length === 0}
               className="h-10 px-6 bg-black text-white hover:bg-gold text-xs uppercase tracking-widest font-medium transition-colors cursor-pointer disabled:opacity-50"
             >
-              🖨 طباعة ({expandedLabels.length})
+              🖨 {t("طباعة", "Print")} ({expandedLabels.length})
             </button>
           </div>
         </div>
