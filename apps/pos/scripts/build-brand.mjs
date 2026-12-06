@@ -18,7 +18,7 @@ if (fs.existsSync(brandSource)) {
 }
 
 const brand = JSON.parse(fs.readFileSync(targetBrandFile, 'utf8'));
-const productName = brand.windowTitle || `${brand.name} POS`;
+const productName = `${brand.name || 'Simora'} POS`;
 const appId = `com.${brand.slug || brandName}.pos`;
 
 console.log(`[build-brand] Building Vite SPA for ${productName}...`);
