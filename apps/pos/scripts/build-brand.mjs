@@ -24,9 +24,9 @@ const appId = `com.${brand.slug || brandName}.pos`;
 console.log(`[build-brand] Building Vite SPA for ${productName}...`);
 execSync('npm run build', { cwd: rootDir, stdio: 'inherit' });
 
-console.log(`[build-brand] Packaging NSIS Windows Installer (${productName})...`);
+console.log(`[build-brand] Packaging Universal (x64 + ia32) NSIS Windows Installer (${productName})...`);
 execSync(
-  `npx electron-builder --win nsis --config.productName="${productName}" --config.appId="${appId}"`,
+  `npx electron-builder --win nsis --x64 --ia32 --config.productName="${productName}" --config.appId="${appId}"`,
   { cwd: rootDir, stdio: 'inherit' }
 );
 
