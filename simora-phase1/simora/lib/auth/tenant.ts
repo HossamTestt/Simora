@@ -34,32 +34,42 @@ export async function getTenantContext(): Promise<TenantContext | null> {
       return null;
     }
 
-    const db = createAdminClient() ?? supabase;
+    const admin = createAdminClient();
 
     let isPlatformAdmin = false;
     try {
-      const { data: pa } = await db
-        .from("platform_admins")
-        .select("user_id")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      isPlatformAdmin = Boolean(pa);
+      const paQuery = (client: typeof supabase) =>
+        client.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle();
+      const res = admin ? await paQuery(admin) : await paQuery(supabase);
+      if (res.error && admin) {
+        const fb = await paQuery(supabase);
+        isPlatformAdmin = Boolean(fb.data);
+      } else {
+        isPlatformAdmin = Boolean(res.data);
+      }
     } catch {
       isPlatformAdmin = false;
     }
 
     // Primary path: tenant_members + tenants (Phase 9+)
     try {
-      const { data: membership, error: memErr } = await db
-        .from("tenant_members")
-        .select("tenant_id, role, permissions, is_active, tenants(id, slug, name, status)")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
+      const memQuery = (client: typeof supabase) =>
+        client
+          .from("tenant_members")
+          .select("tenant_id, role, permissions, is_active, tenants(id, slug, name, status)")
+          .eq("user_id", user.id)
+          .eq("is_active", true)
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
 
-      if (!memErr && membership) {
+      let memRes = admin ? await memQuery(admin) : await memQuery(supabase);
+      if (memRes.error && admin) {
+        memRes = await memQuery(supabase);
+      }
+
+      if (!memRes.error && memRes.data) {
+        const membership = memRes.data;
         const t = Array.isArray(membership.tenants)
           ? membership.tenants[0]
           : (membership.tenants as { id: string; slug: string; name: string; status: string } | null);
@@ -81,12 +91,19 @@ export async function getTenantContext(): Promise<TenantContext | null> {
     }
 
     // Legacy fallback: staff_profiles (pre-Phase 9)
-    const { data: profile, error: profileError } = await db
-      .from("staff_profiles")
-      .select("user_id, role, full_name")
-      .eq("user_id", user.id)
-      .limit(1)
-      .maybeSingle();
+    const profQuery = (client: typeof supabase) =>
+      client
+        .from("staff_profiles")
+        .select("user_id, role, full_name")
+        .eq("user_id", user.id)
+        .limit(1)
+        .maybeSingle();
+    let profRes = admin ? await profQuery(admin) : await profQuery(supabase);
+    if (profRes.error && admin) {
+      profRes = await profQuery(supabase);
+    }
+    const profile = profRes.data;
+    const profileError = profRes.error;
 
     if (profileError || !profile) {
       return null;

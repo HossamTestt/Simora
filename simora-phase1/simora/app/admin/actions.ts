@@ -31,25 +31,52 @@ export async function loginAction(prevState: { error?: string } | null, formData
       return { error: "Invalid email or password." };
     }
 
-    // Verify staff or tenant membership using admin client (avoids RLS/multi-row issues after signIn)
-    const db = createAdminClient() ?? supabase;
-    const { data: member } = await db
-      .from("tenant_members")
-      .select("role")
-      .eq("user_id", authData.user.id)
-      .eq("is_active", true)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
+    // Verify staff or tenant membership (admin client with automatic fallback to user-scoped client)
+    const admin = createAdminClient();
+    let member: { role: string } | null = null;
 
-    if (!member) {
-      // Fallback check on staff_profiles for legacy records
-      const { data: profile } = await db
-        .from("staff_profiles")
+    if (admin) {
+      const { data: mData, error: mErr } = await admin
+        .from("tenant_members")
         .select("role")
         .eq("user_id", authData.user.id)
+        .eq("is_active", true)
         .limit(1)
         .maybeSingle();
+      if (!mErr && mData) member = mData;
+    }
+
+    if (!member) {
+      const { data: mData } = await supabase
+        .from("tenant_members")
+        .select("role")
+        .eq("user_id", authData.user.id)
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+      if (mData) member = mData;
+    }
+
+    if (!member) {
+      let profile: { role: string } | null = null;
+      if (admin) {
+        const { data: pData, error: pErr } = await admin
+          .from("staff_profiles")
+          .select("role")
+          .eq("user_id", authData.user.id)
+          .limit(1)
+          .maybeSingle();
+        if (!pErr && pData) profile = pData;
+      }
+      if (!profile) {
+        const { data: pData } = await supabase
+          .from("staff_profiles")
+          .select("role")
+          .eq("user_id", authData.user.id)
+          .limit(1)
+          .maybeSingle();
+        if (pData) profile = pData;
+      }
 
       if (!profile) {
         await supabase.auth.signOut();
