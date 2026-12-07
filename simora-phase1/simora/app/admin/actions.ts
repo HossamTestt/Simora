@@ -1,5 +1,6 @@
 "use server";
 
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -31,8 +32,21 @@ export async function loginAction(prevState: { error?: string } | null, formData
       return { error: "Invalid email or password." };
     }
 
-    // Verify staff or tenant membership (admin client with automatic fallback to user-scoped client)
+    // Verify staff or tenant membership (admin client -> fresh JWT client fallback)
     const admin = createAdminClient();
+    const accessToken = authData.session?.access_token;
+    const authedClient =
+      accessToken && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+        ? createSupabaseClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL,
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+            {
+              global: { headers: { Authorization: `Bearer ${accessToken}` } },
+              auth: { persistSession: false, autoRefreshToken: false },
+            }
+          )
+        : supabase;
+
     let member: { role: string } | null = null;
 
     if (admin) {
@@ -47,7 +61,7 @@ export async function loginAction(prevState: { error?: string } | null, formData
     }
 
     if (!member) {
-      const { data: mData } = await supabase
+      const { data: mData } = await authedClient
         .from("tenant_members")
         .select("role")
         .eq("user_id", authData.user.id)
@@ -69,7 +83,7 @@ export async function loginAction(prevState: { error?: string } | null, formData
         if (!pErr && pData) profile = pData;
       }
       if (!profile) {
-        const { data: pData } = await supabase
+        const { data: pData } = await authedClient
           .from("staff_profiles")
           .select("role")
           .eq("user_id", authData.user.id)
