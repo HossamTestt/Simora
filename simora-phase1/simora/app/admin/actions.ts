@@ -29,7 +29,7 @@ export async function loginAction(prevState: { error?: string } | null, formData
     });
 
     if (authError || !authData.user) {
-      return { error: "Invalid email or password." };
+      return { error: "البريد الإلكتروني أو كلمة المرور غير صحيحة" };
     }
 
     // Verify staff or tenant membership (admin client -> fresh JWT client fallback)

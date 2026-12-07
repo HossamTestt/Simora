@@ -56,7 +56,7 @@ export async function getTenantContext(): Promise<TenantContext | null> {
       const memQuery = (client: typeof supabase) =>
         client
           .from("tenant_members")
-          .select("tenant_id, role, permissions, is_active, tenants(id, slug, name, status)")
+          .select("tenant_id, role, permissions, is_active")
           .eq("user_id", user.id)
           .eq("is_active", true)
           .order("created_at", { ascending: true })
@@ -70,9 +70,18 @@ export async function getTenantContext(): Promise<TenantContext | null> {
 
       if (!memRes.error && memRes.data) {
         const membership = memRes.data;
-        const t = Array.isArray(membership.tenants)
-          ? membership.tenants[0]
-          : (membership.tenants as { id: string; slug: string; name: string; status: string } | null);
+        let t: { id: string; slug: string; name: string; status: string } | null = null;
+        try {
+          const tQuery = (client: typeof supabase) =>
+            client.from("tenants").select("id, slug, name, status").eq("id", membership.tenant_id).maybeSingle();
+          let tRes = admin ? await tQuery(admin) : await tQuery(supabase);
+          if (tRes.error && admin) {
+            tRes = await tQuery(supabase);
+          }
+          t = tRes.data ?? null;
+        } catch {
+          t = null;
+        }
 
         return {
           userId: user.id,
