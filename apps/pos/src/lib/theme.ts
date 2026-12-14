@@ -53,8 +53,49 @@ export function readableOn(hex: string): string {
   return lum > 0.4 ? '#0A0A0A' : '#FFFFFF';
 }
 
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, b2] = hexToRgb(hex).map((c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/** Darkens the brand colour until it reads as text on a white surface (WCAG AA, 4.5:1). */
+export function brandTextOnLight(hex: string): string {
+  let [r, g, b] = hexToRgb(hex);
+  let out = hex;
+  for (let i = 0; i < 20 && contrast(out, '#FFFFFF') < 4.5; i++) {
+    [r, g, b] = [r, g, b].map((c) => Math.round(c * 0.88));
+    out = '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('');
+  }
+  return out;
+}
+
+export type ThemeMode = 'dark' | 'light';
+const MODE_KEY = 'simora_pos_theme_mode';
+let lastOverrides: Partial<BrandTheme> = {};
+
+export function getThemeMode(): ThemeMode {
+  if (typeof localStorage === 'undefined') return 'dark';
+  return localStorage.getItem(MODE_KEY) === 'light' ? 'light' : 'dark';
+}
+
+/** Switches dark/light for this device and remembers the choice. */
+export function setThemeMode(mode: ThemeMode): void {
+  if (typeof localStorage !== 'undefined') localStorage.setItem(MODE_KEY, mode);
+  applyTheme(lastOverrides);
+}
+
 export function applyTheme(overrides: Partial<BrandTheme> = {}): void {
   if (typeof document === 'undefined') return;
+  lastOverrides = overrides;
+  const mode = getThemeMode();
+  document.documentElement.setAttribute('data-theme', mode);
   const t: BrandTheme = { ...DEFAULT_THEME, ...overrides };
   const [r, g, b] = hexToRgb(t.primary);
   const root = document.documentElement.style;
@@ -62,6 +103,7 @@ export function applyTheme(overrides: Partial<BrandTheme> = {}): void {
   root.setProperty('--brand-light', t.primaryLight);
   root.setProperty('--brand-soft', `rgba(${r}, ${g}, ${b}, 0.14)`);
   root.setProperty('--on-brand', readableOn(t.primary));
+  root.setProperty('--brand-text', mode === 'light' ? brandTextOnLight(t.primary) : t.primary);
   root.setProperty('--accent', t.accent);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.primary);
 }

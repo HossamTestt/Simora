@@ -150,7 +150,7 @@ export default function App() {
           justifyContent: 'center',
           minHeight: '100vh',
           background: 'var(--surface-0)',
-          color: 'var(--brand)',
+          color: 'var(--brand-text)',
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '1.2rem',
           fontWeight: 700,

@@ -102,12 +102,12 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
     return (
       <div style={overlayStyle}>
         <div style={cardStyle}>
-          <div style={{ textAlign: 'center', color: '#4ade80', fontSize: '1.5rem', fontWeight: 700, marginBottom: '12px' }}>
+          <div style={{ textAlign: 'center', color: 'var(--ok)', fontSize: '1.5rem', fontWeight: 700, marginBottom: '12px' }}>
             ✓ تم إغلاق الوردية
           </div>
           <div style={{ color: 'var(--muted)', fontSize: '0.85rem', textAlign: 'center', marginBottom: '24px' }}>
             Z-Report: فرق الصندوق{' '}
-            <span style={{ color: variance === 0 ? '#4ade80' : variance > 0 ? '#facc15' : '#f87171', fontWeight: 700 }}>
+            <span style={{ color: variance === 0 ? 'var(--ok)' : variance > 0 ? 'var(--warn)' : 'var(--bad)', fontWeight: 700 }}>
               {variance >= 0 ? '+' : ''}{variance.toFixed(2)} EGP
             </span>
           </div>
@@ -135,7 +135,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
   return (
     <div style={overlayStyle}>
       <div style={cardStyle}>
-        <div style={{ color: 'var(--brand)', fontSize: '1.1rem', fontWeight: 700, marginBottom: '20px' }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.1rem', fontWeight: 700, marginBottom: '20px' }}>
           إغلاق الوردية — Z-Report
         </div>
 
@@ -200,12 +200,12 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
           {counted !== '' && (
             <div style={{
               marginTop: '10px', padding: '10px', borderRadius: 'var(--radius-sm)', textAlign: 'center',
-              background: variance === 0 ? '#1a2e1a' : variance > 0 ? '#1a2010' : '#2e1a1a',
-              border: `1px solid ${variance === 0 ? '#2a5a2a' : variance > 0 ? '#5a4010' : '#5a2a2a'}`,
+              background: variance === 0 ? 'var(--ok-bg)' : variance > 0 ? 'var(--warn-bg)' : 'var(--bad-bg)',
+              border: `1px solid ${variance === 0 ? 'var(--ok-line)' : variance > 0 ? 'var(--warn-line)' : 'var(--bad-line)'}`,
             }}>
               <span style={{
                 fontWeight: 700, fontSize: '1.1rem',
-                color: variance === 0 ? '#4ade80' : variance > 0 ? '#facc15' : '#f87171',
+                color: variance === 0 ? 'var(--ok)' : variance > 0 ? 'var(--warn)' : 'var(--bad)',
               }}>
                 فرق الصندوق: {variance >= 0 ? '+' : ''}{variance.toFixed(2)} EGP
               </span>

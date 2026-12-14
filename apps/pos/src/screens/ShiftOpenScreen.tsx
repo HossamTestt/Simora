@@ -77,7 +77,7 @@ export default function ShiftOpenScreen() {
           left: isAr ? '16px' : undefined,
           background: 'var(--surface)',
           border: '1px solid var(--line)',
-          color: 'var(--brand)',
+          color: 'var(--brand-text)',
           padding: '6px 12px',
           fontSize: '0.8rem',
           fontWeight: 700,
@@ -89,7 +89,7 @@ export default function ShiftOpenScreen() {
       </button>
 
       <div style={card}>
-        <div style={{ color: 'var(--brand)', fontSize: '1.25rem', fontWeight: 700, marginBottom: '4px' }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.25rem', fontWeight: 700, marginBottom: '4px' }}>
           {t.shiftOpenTitle}
         </div>
         <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginBottom: '24px' }}>
@@ -107,7 +107,7 @@ export default function ShiftOpenScreen() {
           />
 
           {error && (
-            <div style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '8px' }}>{error}</div>
+            <div style={{ color: 'var(--bad)', fontSize: '0.75rem', marginTop: '8px' }}>{error}</div>
           )}
 
           <button type="submit" disabled={loading} style={{ ...btnStyle, opacity: loading ? 0.6 : 1 }}>
@@ -123,7 +123,7 @@ export default function ShiftOpenScreen() {
         </button>
         <button
           onClick={signOutAccount}
-          style={{ marginTop: '8px', background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.72rem', width: '100%', textDecoration: 'underline' }}
+          style={{ marginTop: '8px', background: 'none', border: 'none', color: 'var(--bad)', cursor: 'pointer', fontSize: '0.72rem', width: '100%', textDecoration: 'underline' }}
         >
           {t.switchAccount}
         </button>

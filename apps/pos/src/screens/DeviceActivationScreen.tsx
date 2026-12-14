@@ -223,7 +223,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
   const btnStyle: React.CSSProperties = {
     width: '100%',
     padding: '14px',
-    background: loading ? '#5a4a2e' : 'var(--brand)',
+    background: loading ? 'var(--surface-3)' : 'var(--brand)',
     border: 'none',
     color: 'var(--on-brand)',
     fontWeight: 700,
@@ -238,7 +238,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     return (
       <div style={containerStyle}>
         <div style={cardStyle}>
-          <div style={{ color: 'var(--brand)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '16px' }}>
+          <div style={{ color: 'var(--brand-text)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '16px' }}>
             {BRAND_NAME} POS
           </div>
           <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>جارٍ التحقق من حالة الجهاز...</div>
@@ -251,7 +251,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     <div style={containerStyle}>
       <div style={cardStyle}>
         {/* Header */}
-        <div style={{ color: 'var(--brand)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '4px' }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '4px' }}>
           {BRAND_NAME} POS
         </div>
         <div style={{ color: 'var(--muted)', fontSize: '0.75rem', marginBottom: '32px' }}>
@@ -304,7 +304,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
 
           {/* Error */}
           {error && (
-            <div style={{ color: '#ef4444', fontSize: '0.8rem', background: '#2a1a1a', padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid #3a1a1a' }}>
+            <div style={{ color: 'var(--bad)', fontSize: '0.8rem', background: 'var(--bad-bg)', padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--bad-line)' }}>
               {error}
             </div>
           )}

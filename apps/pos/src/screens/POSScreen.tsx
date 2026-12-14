@@ -154,7 +154,7 @@ function PaymentModal({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <span style={{ fontSize: '1.05rem', fontWeight: 700 }}>{isAr ? 'تحصيل الدفع' : 'Take payment'}</span>
-          <span className="num" style={{ fontWeight: 800, fontSize: '1.7rem', color: 'var(--brand)' }}>{money(total)}</span>
+          <span className="num" style={{ fontWeight: 800, fontSize: '1.7rem', color: 'var(--brand-text)' }}>{money(total)}</span>
         </div>
 
         {payments.length > 0 && (
@@ -266,7 +266,7 @@ function PaymentModal({
               type="button"
               className="pos-ghost"
               onClick={addPartialPayment}
-              style={{ flex: 1.4, height: '52px', borderRadius: 'var(--radius)', fontSize: '0.9rem', color: 'var(--brand)', borderColor: 'var(--brand)', fontWeight: 700 }}
+              style={{ flex: 1.4, height: '52px', borderRadius: 'var(--radius)', fontSize: '0.9rem', color: 'var(--brand-text)', borderColor: 'var(--brand)', fontWeight: 700 }}
             >
               {isAr ? '+ دفعة جزئية' : '+ Split payment'}
             </button>
@@ -627,7 +627,7 @@ export default function POSScreen() {
           items.map((item) => (
             <div
               key={item.variant.id}
-              style={{ background: 'var(--surface)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'center' }}
+              style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'center' }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '0.92rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -645,7 +645,7 @@ export default function POSScreen() {
                 <button onClick={() => updateQty(item.variant.id, item.qty + 1)} className="pos-chip"
                   style={{ width: '30px', height: '30px', borderRadius: 'var(--radius-sm)', fontSize: '1rem' }}>+</button>
               </div>
-              <div className="num" style={{ minWidth: '74px', textAlign: 'end', fontWeight: 700, color: 'var(--brand)' }}>
+              <div className="num" style={{ minWidth: '74px', textAlign: 'end', fontWeight: 700, color: 'var(--brand-text)' }}>
                 {(item.unit_price * item.qty).toLocaleString('en-US')}
               </div>
               <button
@@ -706,7 +706,7 @@ export default function POSScreen() {
 
       {/* License Suspension or Offline Grace Alert */}
       {!licenseInfo.isValid && (
-        <div style={{ padding: '12px', background: 'var(--bad-bg)', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.85rem', textAlign: 'center', borderRadius: 'var(--radius-sm)', lineHeight: 1.6 }}>
+        <div style={{ padding: '12px', background: 'var(--bad-bg)', border: '1px solid var(--bad-line)', color: 'var(--bad)', fontSize: '0.85rem', textAlign: 'center', borderRadius: 'var(--radius-sm)', lineHeight: 1.6 }}>
           <strong>{isAr ? 'البيع متوقف على الجهاز ده' : 'Selling is paused on this device'}</strong>
           <br />
           {licenseInfo.reason || (isAr ? 'الاشتراك غير سارٍ. كلّم صاحب الفرع.' : 'Subscription inactive. Contact the branch owner.')}

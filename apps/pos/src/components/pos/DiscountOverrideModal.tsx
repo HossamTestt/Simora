@@ -125,7 +125,7 @@ export default function DiscountOverrideModal({
           gap: '12px',
         }}
       >
-        <div style={{ color: 'var(--brand)', fontSize: '1.05rem', fontWeight: 700 }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.05rem', fontWeight: 700 }}>
           تطبيق خصم على الفاتورة
         </div>
 
@@ -182,14 +182,14 @@ export default function DiscountOverrideModal({
 
         <div style={{ fontSize: '0.8rem', color: 'var(--muted)', display: 'flex', justifyContent: 'space-between' }}>
           <span>قيمة الخصم:</span>
-          <strong style={{ color: '#facc15' }}>
+          <strong style={{ color: 'var(--warn)' }}>
             {computedDiscount.toFixed(2)} EGP ({discountPct.toFixed(1)}%)
           </strong>
         </div>
 
         {needsOverride && (
-          <div style={{ padding: '10px', background: '#2e2010', border: '1px solid #a16207' }}>
-            <div style={{ fontSize: '0.75rem', color: '#fde047', marginBottom: '6px' }}>
+          <div style={{ padding: '10px', background: 'var(--warn-bg)', border: '1px solid var(--warn-line)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--warn)', marginBottom: '6px' }}>
               ⚠ يتجاوز حد الكاشير ({CASHIER_MAX_DISCOUNT_PCT}%) — مطلوب PIN المدير:
             </div>
             <input
@@ -201,7 +201,7 @@ export default function DiscountOverrideModal({
                 width: '100%',
                 padding: '8px',
                 background: 'var(--surface)',
-                border: '1px solid #a16207',
+                border: '1px solid var(--warn-line)',
                 color: '#fff',
                 textAlign: 'center',
                 boxSizing: 'border-box',
@@ -210,7 +210,7 @@ export default function DiscountOverrideModal({
           </div>
         )}
 
-        {error && <div style={{ color: '#f87171', fontSize: '0.75rem' }}>{error}</div>}
+        {error && <div style={{ color: 'var(--bad)', fontSize: '0.75rem' }}>{error}</div>}
 
         <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
           <button

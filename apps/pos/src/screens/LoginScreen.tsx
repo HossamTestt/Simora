@@ -408,8 +408,8 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
   };
 
   const cardStyle: React.CSSProperties = {
-    background: '#1f1f1f',
-    border: '1px solid #333333',
+    background: 'var(--surface)',
+    border: '1px solid var(--line)',
     borderRadius: '6px',
     padding: '36px 32px',
     width: '390px',
@@ -433,7 +433,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
   const buttonStyle: React.CSSProperties = {
     width: '100%',
     padding: '14px',
-    background: loading ? '#6b5832' : 'var(--brand)',
+    background: loading ? 'var(--surface-3)' : 'var(--brand)',
     color: 'var(--surface-0)',
     border: 'none',
     borderRadius: 'var(--radius)',
@@ -455,7 +455,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
           left: isAr ? '16px' : undefined,
           background: 'var(--surface)',
           border: '1px solid var(--line)',
-          color: 'var(--brand)',
+          color: 'var(--brand-text)',
           padding: '6px 12px',
           fontSize: '0.8rem',
           fontWeight: 700,
@@ -467,7 +467,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
       </button>
 
       <div style={cardStyle}>
-        <div style={{ color: 'var(--brand)', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
           {BRAND_NAME} POS
         </div>
         <div style={{ color: 'var(--muted)', fontSize: '0.85rem', marginBottom: '24px' }}>
@@ -480,13 +480,13 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         </div>
 
         {error && (
-          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: isAr ? 'right' : 'left' }}>
+          <div style={{ background: 'var(--bad-bg)', border: '1px solid var(--bad-line)', color: 'var(--bad)', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: isAr ? 'right' : 'left' }}>
             {error}
           </div>
         )}
 
         {loadingStatus && (
-          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: 'center' }}>
+          <div style={{ background: 'var(--ok-bg)', border: '1px solid var(--ok-line)', color: 'var(--ok)', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: 'center' }}>
             ⏳ {loadingStatus}
           </div>
         )}

@@ -123,7 +123,7 @@ export default function ReturnExchangeModal({
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <span style={{ color: 'var(--brand)', fontSize: '1.1rem', fontWeight: 700 }}>
+          <span style={{ color: 'var(--brand-text)', fontSize: '1.1rem', fontWeight: 700 }}>
             ↺ مرتجع / استبدال فاتورة
           </span>
           <button
@@ -208,7 +208,7 @@ export default function ReturnExchangeModal({
         )}
 
         {error && (
-          <div style={{ padding: '8px', background: '#2e1a1a', color: '#f87171', fontSize: '0.8rem', marginBottom: '12px' }}>
+          <div style={{ padding: '8px', background: 'var(--bad-bg)', color: 'var(--bad)', fontSize: '0.8rem', marginBottom: '12px' }}>
             {error}
           </div>
         )}
@@ -216,7 +216,7 @@ export default function ReturnExchangeModal({
         {selectedSale && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ padding: '10px', background: 'var(--surface)', border: '1px solid var(--line)', fontSize: '0.8rem' }}>
-              <div>فاتورة: <strong style={{ color: 'var(--brand)' }}>{selectedSale.receipt_no}</strong></div>
+              <div>فاتورة: <strong style={{ color: 'var(--brand-text)' }}>{selectedSale.receipt_no}</strong></div>
               <div style={{ color: 'var(--muted)', fontSize: '0.72rem' }}>
                 التاريخ: {new Date(selectedSale.created_at_client).toLocaleString('ar-EG')} · الإجمالي: {selectedSale.total.toFixed(2)} EGP
               </div>
@@ -233,7 +233,7 @@ export default function ReturnExchangeModal({
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     padding: '8px',
-                    background: '#1e1e1e',
+                    background: 'var(--surface-2)',
                     border: '1px solid var(--line)',
                   }}
                 >
@@ -307,7 +307,7 @@ export default function ReturnExchangeModal({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1rem', paddingTop: '8px', borderTop: '1px solid var(--line)' }}>
               <span>إجمالي المرتجع:</span>
-              <span style={{ color: '#4ade80' }}>{refundTotal.toFixed(2)} EGP</span>
+              <span style={{ color: 'var(--ok)' }}>{refundTotal.toFixed(2)} EGP</span>
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>

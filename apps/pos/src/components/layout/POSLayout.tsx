@@ -7,7 +7,7 @@ import { getPOSText } from '../../lib/i18n';
 import { Brand911Logo } from '../ui/Brand911Logo';
 import db from '../../lib/db/schema';
 import { friendlySyncError, formatElapsed } from '../../lib/format';
-import { BRAND_NAME } from '../../lib/theme';
+import { BRAND_NAME, getThemeMode, setThemeMode, type ThemeMode } from '../../lib/theme';
 import type { BrandSettings } from '../../types/pos';
 
 interface OutboxEntry {
@@ -52,6 +52,12 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const [connectMsg, setConnectMsg] = useState<string | null>(null);
   const [brandName, setBrandName] = useState(BRAND_NAME);
   const [now, setNow] = useState(() => Date.now());
+  const [themeMode, setMode] = useState<ThemeMode>(getThemeMode);
+  const toggleThemeMode = () => {
+    const next: ThemeMode = themeMode === 'dark' ? 'light' : 'dark';
+    setThemeMode(next);
+    setMode(next);
+  };
 
   useEffect(() => {
     db.metadata.get('brand_settings').then((m) => {
@@ -241,7 +247,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
       {schemaError && (
         <div
           style={{
-            background: '#7f1d1d',
+            background: 'var(--bad-line)',
             color: '#fef2f2',
             padding: '8px 16px',
             fontSize: '0.85rem',
@@ -256,21 +262,21 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
       {syncError && (
         <div
           style={{
-            background: '#451a03',
-            color: '#fde68a',
+            background: 'var(--warn-bg)',
+            color: 'var(--warn)',
             padding: '6px 16px',
             fontSize: '0.8rem',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             direction: lang === 'ar' ? 'rtl' : 'ltr',
-            borderBottom: '1px solid #92400e',
+            borderBottom: '1px solid var(--warn-line)',
           }}
         >
           <span title={syncError}>⚠ {friendlySyncError(syncError, lang)}</span>
           <button
             onClick={() => setSyncError(null)}
-            style={{ background: 'none', border: 'none', color: '#fde68a', cursor: 'pointer', fontSize: '0.9rem' }}
+            style={{ background: 'none', border: 'none', color: 'var(--warn)', cursor: 'pointer', fontSize: '0.9rem' }}
           >
             ✕
           </button>
@@ -289,7 +295,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
           >
             {brandName.trim().charAt(0).toUpperCase()}
           </span>
-          <span style={{ color: 'var(--brand)', fontWeight: 800, fontSize: '1rem', letterSpacing: '0.1em', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--brand-text)', fontWeight: 800, fontSize: '1rem', letterSpacing: '0.1em', whiteSpace: 'nowrap' }}>
             {brandName}
           </span>
           {cashier && (
@@ -327,11 +333,28 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
           </button>
           <button
             type="button"
+            onClick={toggleThemeMode}
+            title={lang === 'ar' ? (themeMode === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن') : (themeMode === 'dark' ? 'Light mode' : 'Dark mode')}
+            aria-label={themeMode === 'dark' ? 'Light mode' : 'Dark mode'}
+            style={{
+              background: 'var(--surface-2)',
+              border: '1px solid var(--line)',
+              color: 'var(--text)',
+              padding: '4px 8px',
+              fontSize: '0.8rem',
+              cursor: 'pointer',
+              borderRadius: 'var(--radius-sm)',
+            }}
+          >
+            {themeMode === 'dark' ? '☀' : '☾'}
+          </button>
+          <button
+            type="button"
             onClick={toggleLang}
             style={{
               background: 'var(--surface-2)',
               border: '1px solid var(--line)',
-              color: 'var(--brand)',
+              color: 'var(--brand-text)',
               padding: '4px 8px',
               fontSize: '0.72rem',
               fontWeight: 700,
@@ -378,7 +401,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               style={{
                 background: 'var(--brand-soft)',
                 border: '1px solid var(--brand)',
-                color: 'var(--brand)',
+                color: 'var(--brand-text)',
                 padding: '4px 10px',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
@@ -401,7 +424,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
             style={{
               background: 'var(--surface-2)',
               border: '1px solid var(--line)',
-              color: isOnline && isSupabaseConfigured ? 'var(--brand)' : 'var(--faint)',
+              color: isOnline && isSupabaseConfigured ? 'var(--brand-text)' : 'var(--faint)',
               padding: '4px 10px',
               fontSize: '0.75rem',
               cursor: isOnline && !syncing && isSupabaseConfigured ? 'pointer' : 'not-allowed',
@@ -443,7 +466,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               display: 'flex', flexDirection: 'column', gap: '12px',
             }}
           >
-            <div style={{ color: 'var(--brand)', fontWeight: 700, fontSize: '1.05rem' }}>
+            <div style={{ color: 'var(--brand-text)', fontWeight: 700, fontSize: '1.05rem' }}>
               {isSupabaseConfigured ? 'تسجيل دخول الموظف / المالك للمزامنة' : 'ربط الكاشير بقاعدة بيانات المتجر (Supabase)'}
             </div>
             {!isSupabaseConfigured && (
@@ -479,7 +502,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               style={{ padding: '8px', background: 'var(--surface)', border: '1px solid var(--line)', color: '#fff', direction: 'ltr' }}
             />
             {connectMsg && (
-              <div style={{ color: '#f87171', fontSize: '0.75rem' }}>{connectMsg}</div>
+              <div style={{ color: 'var(--bad)', fontSize: '0.75rem' }}>{connectMsg}</div>
             )}
             <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
               <button
@@ -515,7 +538,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <span style={{ color: 'var(--brand)', fontWeight: 700, fontSize: '1rem' }}>
+              <span style={{ color: 'var(--brand-text)', fontWeight: 700, fontSize: '1rem' }}>
                 {lang === 'ar' ? 'العمليات المعلقة بانتظار المزامنة' : 'Pending & Failed Sync Queue'}
               </span>
               <button
@@ -526,7 +549,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               </button>
             </div>
             {outboxItems.length === 0 ? (
-              <div style={{ color: '#4ade80', fontSize: '0.85rem', padding: '20px 0', textAlign: 'center' }}>
+              <div style={{ color: 'var(--ok)', fontSize: '0.85rem', padding: '20px 0', textAlign: 'center' }}>
                 {lang === 'ar' ? '✓ جميع العمليات تمت مزامنتها بالكامل.' : '✓ All operations synced.'}
               </div>
             ) : (
@@ -541,14 +564,14 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                       {lang === 'ar' ? `محاولات: ${it.attempts}` : `Attempts: ${it.attempts}`}
                     </div>
                     {it.dead_at && (
-                      <div style={{ color: '#f87171', marginTop: '4px', fontWeight: 700 }}>
+                      <div style={{ color: 'var(--bad)', marginTop: '4px', fontWeight: 700 }}>
                         {lang === 'ar'
                           ? '⛔ رفضها الخادم نهائياً — محفوظة على الجهاز ولن يُعاد إرسالها تلقائياً'
                           : '⛔ Rejected permanently — kept on this device, not retried automatically'}
                       </div>
                     )}
                     {it.last_error && (
-                      <div style={{ color: '#f87171', marginTop: '4px' }}>
+                      <div style={{ color: 'var(--bad)', marginTop: '4px' }}>
                         {lang === 'ar' ? `سبب التأخير: ${it.last_error}` : `Error: ${it.last_error}`}
                       </div>
                     )}
@@ -581,7 +604,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                     await handleSyncNow();
                     setOutboxItems(await db.outbox.toArray());
                   }}
-                  style={{ padding: '8px 12px', background: '#2b0d0d', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.75rem', cursor: 'pointer' }}
+                  style={{ padding: '8px 12px', background: 'var(--bad-bg)', border: '1px solid var(--bad-line)', color: 'var(--bad)', fontSize: '0.75rem', cursor: 'pointer' }}
                 >
                   {lang === 'ar' ? '↻ إعادة محاولة العمليات المرفوضة' : '↻ Retry rejected operations'}
                 </button>

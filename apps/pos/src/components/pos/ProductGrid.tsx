@@ -52,7 +52,7 @@ export function ProductGrid({ groups, lang, currency, onAdd }: ProductGridProps)
           >
             <div style={{ fontWeight: 700, fontSize: '0.98rem', lineHeight: 1.35, }}>{g.name}</div>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px' }}>
-              <span className="num" style={{ color: 'var(--brand)', fontWeight: 800, fontSize: '1.12rem' }}>
+              <span className="num" style={{ color: 'var(--brand-text)', fontWeight: 800, fontSize: '1.12rem' }}>
                 {formatMoney(g.price, lang, currency)}
                 {g.compareAt != null && (
                   <span style={{ color: 'var(--faint)', textDecoration: 'line-through', fontSize: '0.78rem', fontWeight: 400, marginInlineStart: '6px' }}>
@@ -96,7 +96,7 @@ export function ProductGrid({ groups, lang, currency, onAdd }: ProductGridProps)
                       opacity: out ? 0.4 : 1,
                     }}
                   >
-                    {variantChipLabel(v, g.multiColor)}
+                    <bdi>{variantChipLabel(v, g.multiColor)}</bdi>
                     {low && (
                       <span style={{ color: 'var(--bad)', fontSize: '0.7rem', marginInlineStart: '5px' }}>{v.stock}</span>
                     )}
