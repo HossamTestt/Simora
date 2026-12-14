@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext, DEFAULT_TENANT_ID } from "@/lib/auth/tenant";
+import { hasPermission, type PermissionKey, type PermissionsMap } from "@/lib/auth/permissions";
 
 export type StaffRole = "owner" | "admin" | "staff";
 
@@ -21,6 +22,7 @@ export interface StaffSession {
   tenantName: string;
   tenantSlug: string;
   isPlatformAdmin: boolean;
+  permissions: PermissionsMap;
 }
 
 /**
@@ -55,6 +57,7 @@ export async function getStaffSession(): Promise<StaffSession | null> {
       tenantName: ctx.tenantName || "SIMORA",
       tenantSlug: ctx.tenantSlug || "simora",
       isPlatformAdmin: ctx.isPlatformAdmin,
+      permissions: ctx.permissions ?? {},
     };
   } catch {
     return null;
@@ -85,3 +88,8 @@ export async function requireAdmin(redirectTo = "/admin"): Promise<StaffSession>
   return session;
 }
 
+
+/** Effective permission check for the signed-in member (role defaults + per-user overrides). */
+export function sessionCan(session: StaffSession, key: PermissionKey): boolean {
+  return hasPermission(session.profile.role, session.permissions, key);
+}

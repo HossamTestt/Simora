@@ -497,3 +497,73 @@ export async function addSuperAdminAction(email: string) {
   revalidatePath("/platform/users");
   return { success: true };
 }
+
+const tenantBusinessSchema = z
+  .object({
+    tenantId: z.string().uuid(),
+    businessId: z.string().uuid().nullable(),
+    newBusinessName: z.string().trim().min(2).max(120).optional(),
+  })
+  .refine((v) => !(v.businessId && v.newBusinessName), { message: "Choose an existing business or a new name, not both" });
+
+/**
+ * Links a branch tenant to a client business (or unlinks it). Only branches of the same
+ * business can exchange stock through transfer requests. Super Admin only.
+ */
+export async function setTenantBusinessAction(input: {
+  tenantId: string;
+  businessId: string | null;
+  newBusinessName?: string;
+}): Promise<{ success: true; businessId: string | null } | { success: false; error: string }> {
+  try {
+    const session = await requireSuperAdmin();
+    const parsed = tenantBusinessSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message || "Invalid input" };
+    }
+    const admin = createAdminClient();
+    if (!admin) return { success: false, error: "Missing service role key" };
+
+    const { data: tenant } = await admin
+      .from("tenants")
+      .select("id, name, business_id")
+      .eq("id", parsed.data.tenantId)
+      .maybeSingle();
+    if (!tenant) return { success: false, error: "Tenant not found" };
+
+    let businessId = parsed.data.businessId;
+    if (parsed.data.newBusinessName) {
+      const { data: created, error: bizErr } = await admin
+        .from("businesses")
+        .insert({ name: parsed.data.newBusinessName })
+        .select("id")
+        .single();
+      if (bizErr || !created) return { success: false, error: bizErr?.message || "Failed to create business" };
+      businessId = created.id;
+    } else if (businessId) {
+      const { data: biz } = await admin.from("businesses").select("id").eq("id", businessId).maybeSingle();
+      if (!biz) return { success: false, error: "Business not found" };
+    }
+
+    const { error } = await admin
+      .from("tenants")
+      .update({ business_id: businessId, updated_at: new Date().toISOString() })
+      .eq("id", tenant.id);
+    if (error) return { success: false, error: error.message };
+
+    await writePlatformAuditLog({
+      actorId: session.userId,
+      actorEmail: session.email,
+      action: businessId ? "client_linked_to_business" : "client_unlinked_from_business",
+      targetTenantId: tenant.id,
+      targetTenantName: tenant.name,
+      metadata: { previous_business_id: tenant.business_id ?? null, business_id: businessId },
+    });
+
+    revalidatePath(`/platform/clients/${tenant.id}`);
+    revalidatePath("/platform/tenants");
+    return { success: true, businessId };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to update business link" };
+  }
+}

@@ -1,69 +1,56 @@
 "use server";
 
-import { requireStaff } from "@/lib/auth/staff";
-import { resolvePermissions } from "@/lib/auth/permissions";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { z } from "zod";
+import { requireStaff, sessionCan } from "@/lib/auth/staff";
+import { createClient } from "@/lib/supabase/server";
 import { writeAuditLog } from "@/lib/audit";
+import { mapInventoryDbError } from "@/lib/inventory/db-errors";
 import { revalidatePath } from "next/cache";
 
+const itemsSchema = z
+  .array(
+    z.object({
+      variant_id: z.string().uuid(),
+      expected_qty: z.number().int(),
+      counted_qty: z.number().int().min(0),
+    })
+  )
+  .min(1)
+  .max(5000);
+
+/**
+ * Reconciles a barcode stocktake through the tenant-checked `reconcile_stocktake` RPC
+ * using the signed-in user's session (no service-role key). The database computes each
+ * delta against the live stock and rejects variants from any other tenant.
+ */
 export async function reconcileStocktakeAction(
   items: Array<{ variant_id: string; expected_qty: number; counted_qty: number }>,
   sessionName: string
 ): Promise<{ ok: boolean; adjusted: number; error?: string }> {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     return { ok: false, adjusted: 0, error: "غير مصرح لك باعتماد الجرد" };
   }
-  const admin = createAdminClient();
-  if (!admin) return { ok: false, adjusted: 0, error: "Admin client unavailable" };
 
-  let sessionId = crypto.randomUUID();
-  try {
-    const { data: created } = await admin
-      .from("stocktake_sessions")
-      .insert({
-        tenant_id: session.tenantId,
-        name: sessionName.trim() || `جرد ${new Date().toLocaleDateString("ar-EG")}`,
-        status: "reconciled",
-        created_by: session.user.id,
-        reconciled_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
-    if (created?.id) sessionId = created.id;
-  } catch {
-    // stocktake_sessions pending phase10 migration
+  const parsed = itemsSchema.safeParse(items);
+  if (!parsed.success) {
+    return { ok: false, adjusted: 0, error: "بيانات الجرد غير صالحة" };
   }
 
-  let adjusted = 0;
-  for (const item of items) {
-    const delta = item.counted_qty - item.expected_qty;
-    try {
-      await admin.from("stocktake_items").upsert(
-        {
-          session_id: sessionId,
-          variant_id: item.variant_id,
-          expected_qty: item.expected_qty,
-          counted_qty: item.counted_qty,
-        },
-        { onConflict: "session_id,variant_id" }
-      );
-    } catch {
-      // ignore if table pending
-    }
+  const name = (sessionName || "").trim().slice(0, 120) || `جرد ${new Date().toLocaleDateString("ar-EG")}`;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("reconcile_stocktake", {
+    p_tenant_id: session.tenantId,
+    p_name: name,
+    p_items: parsed.data.map((i) => ({ variant_id: i.variant_id, counted_qty: i.counted_qty })),
+  });
 
-    if (delta !== 0) {
-      const { error } = await admin.from("stock_movements").insert({
-        tenant_id: session.tenantId,
-        variant_id: item.variant_id,
-        qty_delta: delta,
-        reason: "stocktake",
-        ref_id: `stocktake:${sessionId}`,
-        created_by: session.user.id,
-      });
-      if (!error) adjusted++;
-    }
+  if (error) {
+    return { ok: false, adjusted: 0, error: mapInventoryDbError(error.message) };
   }
+
+  const result = (data ?? {}) as { session_id?: string; adjusted?: number };
+  const adjusted = Number(result.adjusted ?? 0);
 
   await writeAuditLog({
     tenantId: session.tenantId,
@@ -71,8 +58,8 @@ export async function reconcileStocktakeAction(
     actorEmail: session.user.email,
     action: "stocktake_reconciled",
     entityType: "stocktake_session",
-    entityId: sessionId,
-    newValues: { sessionName, totalScanned: items.length, adjusted },
+    entityId: result.session_id,
+    newValues: { sessionName: name, totalScanned: parsed.data.length, adjusted },
   });
 
   revalidatePath("/admin/inventory");

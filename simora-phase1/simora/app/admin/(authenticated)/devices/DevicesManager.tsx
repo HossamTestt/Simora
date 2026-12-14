@@ -16,6 +16,8 @@ import {
 } from "./actions";
 import {
   PERMISSION_DEFINITIONS,
+  JOB_TITLE_DEFINITIONS,
+  type JobTitle,
   defaultPermissionsForRole,
   resolvePermissions,
   type PermissionsMap,
@@ -119,7 +121,7 @@ export default function DevicesManager({
   const [agentName, setAgentName] = useState("");
   const [agentEmail, setAgentEmail] = useState("");
   const [agentPassword, setAgentPassword] = useState("");
-  const [agentRole, setAgentRole] = useState<"staff" | "admin">("staff");
+  const [agentJob, setAgentJob] = useState<JobTitle>("cashier");
   const [agentPin, setAgentPin] = useState("");
   const [agentDeviceId, setAgentDeviceId] = useState("");
   const [agentLoading, setAgentLoading] = useState(false);
@@ -135,7 +137,7 @@ export default function DevicesManager({
         full_name: agentName,
         email: agentEmail,
         password: agentPassword,
-        role: agentRole,
+        job_title: agentJob,
         pin: agentPin || undefined,
         assigned_device_id: agentDeviceId || undefined,
       });
@@ -1135,14 +1137,17 @@ export default function DevicesManager({
               />
             </div>
             <div>
-              <label className="block text-xs text-muted mb-1">{t("الصلاحية", "Role")}</label>
+              <label className="block text-xs text-muted mb-1">{t("الوظيفة والصلاحيات", "Job & Permissions")}</label>
               <select
-                value={agentRole}
-                onChange={(e) => setAgentRole(e.target.value as "staff" | "admin")}
+                value={agentJob}
+                onChange={(e) => setAgentJob(e.target.value as JobTitle)}
                 className="w-full border border-line px-3 py-2 text-sm bg-white"
               >
-                <option value="staff">{t("كاشير", "POS Cashier (Staff)")}</option>
-                <option value="admin">{t("مدير فرع", "Branch Admin")}</option>
+                {JOB_TITLE_DEFINITIONS.map((j) => (
+                  <option key={j.key} value={j.key}>
+                    {t(j.labelAr, j.labelEn)}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1176,7 +1181,7 @@ export default function DevicesManager({
                 disabled={agentLoading}
                 className="px-5 py-2 bg-black text-white text-sm font-medium cursor-pointer disabled:opacity-50"
               >
-                {agentLoading ? t("جاري إنشاء الحساب...", "Creating account...") : t("+ إنشاء حساب كاشير", "+ Create Cashier Account")}
+                {agentLoading ? t("جاري إنشاء الحساب...", "Creating account...") : t("+ إنشاء حساب موظف", "+ Create Staff Account")}
               </button>
             </div>
           </form>

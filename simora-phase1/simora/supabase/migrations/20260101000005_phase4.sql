@@ -7,7 +7,11 @@
 
 -- Orders indexing
 create index if not exists idx_orders_order_number on orders(order_number);
-create index if not exists idx_orders_customer_phone on orders(customer_phone);
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'orders' and column_name = 'customer_phone') then
+    create index if not exists idx_orders_customer_phone on orders(customer_phone);
+  end if;
+end $$;
 create index if not exists idx_orders_customer_name on orders(customer_name);
 create index if not exists idx_orders_status on orders(status);
 create index if not exists idx_orders_payment_status on orders(payment_status);
@@ -73,5 +77,5 @@ revoke insert, update, delete on inventory_logs from anon, authenticated;
 -- Ensure SECURITY DEFINER functions have execute permissions for authenticated/anon as needed
 grant execute on function place_order(jsonb) to anon, authenticated;
 grant execute on function validate_promo_code(text, text, numeric) to anon, authenticated;
-grant execute on function adjust_variant_stock(uuid, int, text, text, text) to authenticated;
+grant execute on function adjust_variant_stock(uuid, int, text, uuid) to authenticated;
 grant execute on function create_first_owner(uuid, text) to service_role;

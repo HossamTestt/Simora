@@ -27,6 +27,34 @@ try {
     create or replace function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
     $$;
+    create schema if not exists storage;
+    create table if not exists storage.buckets (
+      id text primary key,
+      name text,
+      public boolean,
+      file_size_limit bigint,
+      allowed_mime_types text[]
+    );
+    create table if not exists storage.objects (
+      id uuid primary key default gen_random_uuid(),
+      bucket_id text,
+      name text
+    );
+    alter table storage.objects enable row level security;
+    create or replace function storage.foldername(name text) returns text[] language sql immutable as $$
+      select string_to_array(name, '/');
+    $$;
+    do $$ begin
+      if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+      if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+    end $$;
+    -- Mirror Supabase default grants so RLS (not missing GRANTs) is what the tests exercise.
+    grant usage on schema public, auth, storage to anon, authenticated, service_role;
+    grant execute on function auth.uid() to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
   `);
 
   // 2. Apply all migrations in timestamp order
@@ -62,6 +90,11 @@ try {
   if (rlsTables.length < 10) {
     throw new Error(`Expected >=10 RLS-enabled tables, found ${rlsTables.length}`);
   }
+
+  // 6. Phase 14 scenario tests: branch network, permissions, transfer requests, cross-tenant stock guards
+  const { runBranchNetworkTests } = await import("./db-tests/branch-network.mjs");
+  const passed = await runBranchNetworkTests(client);
+  for (const name of passed) console.log(`  ✓ ${name}`);
 
   console.log("✓ All Postgres migration & RLS assertions PASSED.");
 } finally {
