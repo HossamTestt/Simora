@@ -220,8 +220,8 @@ export default function ReceiptView({ receipt, settings, onClose }: ReceiptViewP
             onClick={handlePrint}
             style={{
               padding: '10px 24px',
-              background: '#c9a96e',
-              color: '#1a1a1a',
+              background: 'var(--brand)',
+              color: 'var(--on-brand)',
               border: 'none',
               fontWeight: 700,
               cursor: 'pointer',
@@ -235,9 +235,9 @@ export default function ReceiptView({ receipt, settings, onClose }: ReceiptViewP
             onClick={onClose}
             style={{
               padding: '10px 20px',
-              background: '#2e2e2e',
-              color: '#f5f5f5',
-              border: '1px solid #3a3a3a',
+              background: 'var(--surface-2)',
+              color: 'var(--text)',
+              border: '1px solid var(--line)',
               cursor: 'pointer',
               borderRadius: '2px',
             }}

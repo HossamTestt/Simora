@@ -1,3 +1,4 @@
+import { parseBrandTheme } from '../theme';
 import { supabase } from '../supabase';
 import db, { type StoredProduct, type StoredVariant } from '../db/schema';
 import type { BrandSettings } from '../../types/pos';
@@ -138,6 +139,7 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
         receipt_footer: String(settingsObj.receipt_footer ?? 'شكراً لتسوقكم معنا'),
         return_policy: String(settingsObj.return_policy ?? 'الاستبدال والاسترجاع خلال 14 يوماً بالفاتورة'),
         paper_width: Number(settingsObj.paper_width) === 58 ? 58 : 80,
+        theme: parseBrandTheme(settingsObj.brand_theme),
       };
       await db.metadata.put({ key: 'brand_settings', value: brandSettings });
       await db.metadata.put({ key: 'last_catalog_sync', value: serverTime });

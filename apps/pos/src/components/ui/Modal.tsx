@@ -35,9 +35,9 @@ export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) 
   };
 
   const dialogStyle: React.CSSProperties = {
-    background: '#242424',
+    background: 'var(--surface)',
     borderRadius: '0.75rem',
-    border: '1px solid #3a3a3a',
+    border: '1px solid var(--line)',
     minWidth: '360px',
     maxWidth: '90vw',
     maxHeight: '90vh',
@@ -51,13 +51,13 @@ export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) 
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: '16px 20px',
-    borderBottom: '1px solid #3a3a3a',
+    borderBottom: '1px solid var(--line)',
   };
 
   const titleStyle: React.CSSProperties = {
     fontSize: '1.125rem',
     fontWeight: 600,
-    color: '#f5f5f5',
+    color: 'var(--text)',
   };
 
   const bodyStyle: React.CSSProperties = {
@@ -68,7 +68,7 @@ export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) 
 
   const footerStyle: React.CSSProperties = {
     padding: '16px 20px',
-    borderTop: '1px solid #3a3a3a',
+    borderTop: '1px solid var(--line)',
     display: 'flex',
     gap: '8px',
     justifyContent: 'flex-end',

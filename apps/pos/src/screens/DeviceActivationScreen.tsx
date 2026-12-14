@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import db from '../lib/db/schema';
+import { BRAND_NAME } from '../lib/theme';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -190,16 +191,16 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: '100vh',
-    background: '#1a1a1a',
-    color: '#f5f5f5',
+    background: 'var(--surface)',
+    color: 'var(--text)',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     direction: 'rtl',
   };
 
   const cardStyle: React.CSSProperties = {
-    background: '#242424',
-    border: '1px solid #3a3a3a',
-    borderRadius: '4px',
+    background: 'var(--surface)',
+    border: '1px solid var(--line)',
+    borderRadius: 'var(--radius)',
     padding: '48px 40px',
     width: '380px',
     textAlign: 'center',
@@ -208,13 +209,13 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
   const inputStyle: React.CSSProperties = {
     width: '100%',
     padding: '12px 16px',
-    background: '#1a1a1a',
-    border: '1px solid #3a3a3a',
+    background: 'var(--surface)',
+    border: '1px solid var(--line)',
     color: '#fff',
     textAlign: 'center',
     fontSize: '1rem',
     boxSizing: 'border-box',
-    borderRadius: '2px',
+    borderRadius: 'var(--radius-sm)',
     letterSpacing: '0.08em',
     fontFamily: 'monospace',
   };
@@ -222,13 +223,13 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
   const btnStyle: React.CSSProperties = {
     width: '100%',
     padding: '14px',
-    background: loading ? '#5a4a2e' : '#c9a96e',
+    background: loading ? '#5a4a2e' : 'var(--brand)',
     border: 'none',
-    color: '#1a1a1a',
+    color: 'var(--on-brand)',
     fontWeight: 700,
     fontSize: '1rem',
     cursor: loading ? 'not-allowed' : 'pointer',
-    borderRadius: '2px',
+    borderRadius: 'var(--radius-sm)',
     marginTop: '8px',
     transition: 'background 0.15s',
   };
@@ -237,10 +238,10 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     return (
       <div style={containerStyle}>
         <div style={cardStyle}>
-          <div style={{ color: '#c9a96e', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '16px' }}>
-            SIMORA POS
+          <div style={{ color: 'var(--brand)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '16px' }}>
+            {BRAND_NAME} POS
           </div>
-          <div style={{ color: '#888', fontSize: '0.85rem' }}>جارٍ التحقق من حالة الجهاز...</div>
+          <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>جارٍ التحقق من حالة الجهاز...</div>
         </div>
       </div>
     );
@@ -250,17 +251,17 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     <div style={containerStyle}>
       <div style={cardStyle}>
         {/* Header */}
-        <div style={{ color: '#c9a96e', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '4px' }}>
-          SIMORA POS
+        <div style={{ color: 'var(--brand)', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '0.2em', marginBottom: '4px' }}>
+          {BRAND_NAME} POS
         </div>
-        <div style={{ color: '#888', fontSize: '0.75rem', marginBottom: '32px' }}>
+        <div style={{ color: 'var(--muted)', fontSize: '0.75rem', marginBottom: '32px' }}>
           تفعيل الجهاز
         </div>
 
         {/* Lock icon */}
         <div style={{ fontSize: '3rem', marginBottom: '20px' }}>🔐</div>
 
-        <div style={{ color: '#aaa', fontSize: '0.85rem', marginBottom: '24px', lineHeight: 1.6 }}>
+        <div style={{ color: 'var(--muted)', fontSize: '0.85rem', marginBottom: '24px', lineHeight: 1.6 }}>
           هذا الجهاز يحتاج إلى تفعيل.
           <br />
           أدخل كود التفعيل الذي حصلت عليه من المتجر.
@@ -269,7 +270,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
         <form onSubmit={handleActivate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {/* Activation code */}
           <div style={{ textAlign: 'right' }}>
-            <label style={{ fontSize: '0.75rem', color: '#888', display: 'block', marginBottom: '4px' }}>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block', marginBottom: '4px' }}>
               كود التفعيل
             </label>
             <input
@@ -287,7 +288,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
 
           {/* Device name */}
           <div style={{ textAlign: 'right' }}>
-            <label style={{ fontSize: '0.75rem', color: '#888', display: 'block', marginBottom: '4px' }}>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block', marginBottom: '4px' }}>
               اسم الجهاز (للمعرفة)
             </label>
             <input
@@ -303,7 +304,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
 
           {/* Error */}
           {error && (
-            <div style={{ color: '#ef4444', fontSize: '0.8rem', background: '#2a1a1a', padding: '10px', borderRadius: '2px', border: '1px solid #3a1a1a' }}>
+            <div style={{ color: '#ef4444', fontSize: '0.8rem', background: '#2a1a1a', padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid #3a1a1a' }}>
               {error}
             </div>
           )}
@@ -315,7 +316,7 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
         </form>
 
         {/* Code format hint */}
-        <div style={{ color: '#555', fontSize: '0.65rem', marginTop: '20px', lineHeight: 1.5 }}>
+        <div style={{ color: 'var(--faint)', fontSize: '0.65rem', marginTop: '20px', lineHeight: 1.5 }}>
           صيغة الكود: SIMORA-XXXX-YYYY-ZZZZ
           <br />
           احصل على كود التفعيل من صاحب المتجر

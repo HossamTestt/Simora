@@ -147,4 +147,6 @@ export interface BrandSettings {
   receipt_footer: string;
   return_policy: string;
   paper_width: 58 | 80;
+  /** Per-tenant white-label colours from the `brand_theme` setting (validated #RRGGBB). */
+  theme?: { primary?: string; primaryLight?: string; accent?: string };
 }

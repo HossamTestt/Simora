@@ -4,6 +4,7 @@ import { useSessionStore } from '../stores/sessionStore';
 import { syncCatalog } from '../lib/sync/catalogSync';
 import { getPOSText } from '../lib/i18n';
 import db from '../lib/db/schema';
+import { BRAND_NAME } from '../lib/theme';
 import type { CashierSession } from '../types/pos';
 
 // Helper: SHA-256 via SubtleCrypto (works offline)
@@ -399,8 +400,8 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: '100vh',
-    background: '#141414',
-    color: '#f5f5f5',
+    background: 'var(--surface-0)',
+    color: 'var(--text)',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     direction: isAr ? 'rtl' : 'ltr',
     position: 'relative',
@@ -420,10 +421,10 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
   const inputStyle: React.CSSProperties = {
     width: '100%',
     padding: '12px 14px',
-    background: '#141414',
-    border: '1px solid #3a3a3a',
-    borderRadius: '4px',
-    color: '#f5f5f5',
+    background: 'var(--surface-0)',
+    border: '1px solid var(--line)',
+    borderRadius: 'var(--radius)',
+    color: 'var(--text)',
     fontSize: '0.95rem',
     boxSizing: 'border-box',
     outline: 'none',
@@ -432,10 +433,10 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
   const buttonStyle: React.CSSProperties = {
     width: '100%',
     padding: '14px',
-    background: loading ? '#6b5832' : '#c9a96e',
-    color: '#141414',
+    background: loading ? '#6b5832' : 'var(--brand)',
+    color: 'var(--surface-0)',
     border: 'none',
-    borderRadius: '4px',
+    borderRadius: 'var(--radius)',
     fontSize: '1rem',
     fontWeight: 700,
     cursor: loading ? 'not-allowed' : 'pointer',
@@ -452,13 +453,13 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
           top: '16px',
           right: isAr ? undefined : '16px',
           left: isAr ? '16px' : undefined,
-          background: '#242424',
-          border: '1px solid #3a3a3a',
-          color: '#c9a96e',
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
+          color: 'var(--brand)',
           padding: '6px 12px',
           fontSize: '0.8rem',
           fontWeight: 700,
-          borderRadius: '4px',
+          borderRadius: 'var(--radius)',
           cursor: 'pointer',
         }}
       >
@@ -466,10 +467,10 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
       </button>
 
       <div style={cardStyle}>
-        <div style={{ color: '#c9a96e', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
-          SIMORA POS
+        <div style={{ color: 'var(--brand)', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', marginBottom: '6px' }}>
+          {BRAND_NAME} POS
         </div>
-        <div style={{ color: '#888', fontSize: '0.85rem', marginBottom: '24px' }}>
+        <div style={{ color: 'var(--muted)', fontSize: '0.85rem', marginBottom: '24px' }}>
           {branchLabel ? `${branchLabel} · ` : ''}
           {mode === 'pin_login'
             ? t.pinLoginTitle
@@ -479,13 +480,13 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         </div>
 
         {error && (
-          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '16px', textAlign: isAr ? 'right' : 'left' }}>
+          <div style={{ background: '#3b1c1c', border: '1px solid #7f2323', color: '#f87171', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: isAr ? 'right' : 'left' }}>
             {error}
           </div>
         )}
 
         {loadingStatus && (
-          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: '4px', fontSize: '0.82rem', marginBottom: '16px', textAlign: 'center' }}>
+          <div style={{ background: '#1c2e1c', border: '1px solid #285428', color: '#4ade80', padding: '10px 12px', borderRadius: 'var(--radius)', fontSize: '0.82rem', marginBottom: '16px', textAlign: 'center' }}>
             ⏳ {loadingStatus}
           </div>
         )}
@@ -494,7 +495,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
           <>
             <form onSubmit={handleEmailLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: isAr ? 'right' : 'left' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '6px' }}>
                   {t.emailLabel}
                 </label>
                 <input
@@ -511,7 +512,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: '#aaa', marginBottom: '6px' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '6px' }}>
                   {t.passwordLabel}
                 </label>
                 <input
@@ -531,7 +532,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
               </button>
             </form>
 
-            <div style={{ marginTop: '22px', paddingTop: '14px', borderTop: '1px solid #2a2a2a', color: '#666', fontSize: '0.75rem', lineHeight: 1.6 }}>
+            <div style={{ marginTop: '22px', paddingTop: '14px', borderTop: '1px solid var(--surface-2)', color: 'var(--faint)', fontSize: '0.75rem', lineHeight: 1.6 }}>
               {t.loginFooter}
             </div>
           </>
@@ -539,7 +540,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
 
         {mode === 'pin_setup' && (
           <form onSubmit={handleSavePin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ color: '#aaa', fontSize: '0.8rem', lineHeight: 1.5 }}>{t.pinSetupDesc}</div>
+            <div style={{ color: 'var(--muted)', fontSize: '0.8rem', lineHeight: 1.5 }}>{t.pinSetupDesc}</div>
             <input
               type="password"
               inputMode="numeric"
@@ -558,7 +559,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
             <button
               type="button"
               onClick={handleSkipPin}
-              style={{ background: 'none', border: '1px solid #3a3a3a', color: '#aaa', padding: '10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.85rem' }}
+              style={{ background: 'none', border: '1px solid var(--line)', color: 'var(--muted)', padding: '10px', borderRadius: 'var(--radius)', cursor: 'pointer', fontSize: '0.85rem' }}
             >
               {t.pinSkipBtn}
             </button>
@@ -575,8 +576,8 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
                     width: '14px',
                     height: '14px',
                     borderRadius: '50%',
-                    background: i < pinInput.length ? '#c9a96e' : '#3a3a3a',
-                    border: '1px solid #c9a96e',
+                    background: i < pinInput.length ? 'var(--brand)' : 'var(--line)',
+                    border: '1px solid var(--brand)',
                     display: 'inline-block',
                     margin: '0 4px',
                   }}
@@ -593,13 +594,13 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
                   disabled={loading}
                   style={{
                     height: '54px',
-                    background: key === '↵' ? '#c9a96e' : key === '⌫' ? '#3a3a3a' : '#2e2e2e',
-                    border: '1px solid #3a3a3a',
-                    color: key === '↵' ? '#1a1a1a' : '#f5f5f5',
+                    background: key === '↵' ? 'var(--brand)' : key === '⌫' ? 'var(--line)' : 'var(--surface-2)',
+                    border: '1px solid var(--line)',
+                    color: key === '↵' ? 'var(--on-brand)' : 'var(--text)',
                     fontSize: '1.25rem',
                     fontWeight: 600,
                     cursor: 'pointer',
-                    borderRadius: '4px',
+                    borderRadius: 'var(--radius)',
                   }}
                 >
                   {loading && key === '↵' ? '...' : key}
@@ -610,7 +611,7 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
             <button
               type="button"
               onClick={handleSwitchToEmail}
-              style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
+              style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
             >
               {t.switchAccount}
             </button>

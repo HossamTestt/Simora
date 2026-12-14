@@ -94,7 +94,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
   };
 
   const cardStyle: React.CSSProperties = {
-    background: '#242424', border: '1px solid #3a3a3a', borderRadius: '4px',
+    background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--radius)',
     padding: '32px', width: '400px', direction: 'rtl', fontFamily: 'system-ui, -apple-system, sans-serif',
   };
 
@@ -105,7 +105,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
           <div style={{ textAlign: 'center', color: '#4ade80', fontSize: '1.5rem', fontWeight: 700, marginBottom: '12px' }}>
             ✓ تم إغلاق الوردية
           </div>
-          <div style={{ color: '#aaa', fontSize: '0.85rem', textAlign: 'center', marginBottom: '24px' }}>
+          <div style={{ color: 'var(--muted)', fontSize: '0.85rem', textAlign: 'center', marginBottom: '24px' }}>
             Z-Report: فرق الصندوق{' '}
             <span style={{ color: variance === 0 ? '#4ade80' : variance > 0 ? '#facc15' : '#f87171', fontWeight: 700 }}>
               {variance >= 0 ? '+' : ''}{variance.toFixed(2)} EGP
@@ -114,8 +114,8 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
           <button
             onClick={clearSession}
             style={{
-              width: '100%', padding: '14px', background: '#c9a96e', border: 'none',
-              color: '#1a1a1a', fontWeight: 700, cursor: 'pointer', borderRadius: '2px',
+              width: '100%', padding: '14px', background: 'var(--brand)', border: 'none',
+              color: 'var(--on-brand)', fontWeight: 700, cursor: 'pointer', borderRadius: 'var(--radius-sm)',
             }}
           >
             تسجيل الخروج
@@ -126,16 +126,16 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
   }
 
   const row = (label: string, value: string, highlight?: string) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #2a2a2a', fontSize: '0.875rem', color: '#f5f5f5' }}>
-      <span style={{ color: '#aaa' }}>{label}</span>
-      <span style={{ fontWeight: 600, color: highlight ?? '#f5f5f5' }}>{value}</span>
+    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--surface-2)', fontSize: '0.875rem', color: 'var(--text)' }}>
+      <span style={{ color: 'var(--muted)' }}>{label}</span>
+      <span style={{ fontWeight: 600, color: highlight ?? 'var(--text)' }}>{value}</span>
     </div>
   );
 
   return (
     <div style={overlayStyle}>
       <div style={cardStyle}>
-        <div style={{ color: '#c9a96e', fontSize: '1.1rem', fontWeight: 700, marginBottom: '20px' }}>
+        <div style={{ color: 'var(--brand)', fontSize: '1.1rem', fontWeight: 700, marginBottom: '20px' }}>
           إغلاق الوردية — Z-Report
         </div>
 
@@ -143,24 +143,24 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
         {row('النقد الافتتاحي', `${openingCash.toFixed(2)} EGP`)}
         {row('مبيعات الكاش بالوردية', `${cashSalesTotal.toFixed(2)} EGP`)}
         {row('مبيعات البطاقة / InstaPay / فودافون', `${cardTotal.toFixed(2)} EGP`)}
-        {row('النقد المتوقع بالدرج', `${expectedCash.toFixed(2)} EGP`, '#c9a96e')}
+        {row('النقد المتوقع بالدرج', `${expectedCash.toFixed(2)} EGP`, 'var(--brand)')}
 
         <form onSubmit={handleClose} style={{ marginTop: '16px' }}>
-          <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginBottom: '6px' }}>
+          <label style={{ color: 'var(--muted)', fontSize: '0.75rem', display: 'block', marginBottom: '6px' }}>
             النقد الفعلي في الدرج (أدخل المبلغ)
           </label>
           <input
             type="number" min="0" step="0.01" value={counted}
             onChange={(e) => setCounted(e.target.value)} autoFocus
             style={{
-              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              width: '100%', background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--text)',
               fontSize: '1.5rem', textAlign: 'center', padding: '10px', boxSizing: 'border-box',
-              borderRadius: '2px', outline: 'none',
+              borderRadius: 'var(--radius-sm)', outline: 'none',
             }}
             placeholder="0.00"
           />
 
-          <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginTop: '12px', marginBottom: '6px' }}>
+          <label style={{ color: 'var(--muted)', fontSize: '0.75rem', display: 'block', marginTop: '12px', marginBottom: '6px' }}>
             تسليم العهدة إلى (اسم المُستلِم للوردية التالية) *
           </label>
           <input
@@ -171,9 +171,9 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
             required
             placeholder="اختر أو اكتب اسم المستلم..."
             style={{
-              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              width: '100%', background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--text)',
               fontSize: '0.9rem', padding: '8px 10px', boxSizing: 'border-box',
-              borderRadius: '2px', outline: 'none',
+              borderRadius: 'var(--radius-sm)', outline: 'none',
             }}
           />
           <datalist id="pos-staff-list">
@@ -182,7 +182,7 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
             ))}
           </datalist>
 
-          <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginTop: '10px', marginBottom: '4px' }}>
+          <label style={{ color: 'var(--muted)', fontSize: '0.75rem', display: 'block', marginTop: '10px', marginBottom: '4px' }}>
             ملاحظات الاستلام والتسليم (اختياري)
           </label>
           <input
@@ -191,15 +191,15 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
             onChange={(e) => setHandoverNotes(e.target.value)}
             placeholder="أي ملاحظات على الدرج أو العجز/الزيادة..."
             style={{
-              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
+              width: '100%', background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--text)',
               fontSize: '0.8rem', padding: '8px 10px', boxSizing: 'border-box',
-              borderRadius: '2px', outline: 'none',
+              borderRadius: 'var(--radius-sm)', outline: 'none',
             }}
           />
 
           {counted !== '' && (
             <div style={{
-              marginTop: '10px', padding: '10px', borderRadius: '2px', textAlign: 'center',
+              marginTop: '10px', padding: '10px', borderRadius: 'var(--radius-sm)', textAlign: 'center',
               background: variance === 0 ? '#1a2e1a' : variance > 0 ? '#1a2010' : '#2e1a1a',
               border: `1px solid ${variance === 0 ? '#2a5a2a' : variance > 0 ? '#5a4010' : '#5a2a2a'}`,
             }}>
@@ -217,8 +217,8 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
               <button
                 type="button" onClick={onCancel}
                 style={{
-                  flex: 1, padding: '12px', background: 'none', border: '1px solid #3a3a3a',
-                  color: '#aaa', cursor: 'pointer', borderRadius: '2px',
+                  flex: 1, padding: '12px', background: 'none', border: '1px solid var(--line)',
+                  color: 'var(--muted)', cursor: 'pointer', borderRadius: 'var(--radius-sm)',
                 }}
               >
                 رجوع
@@ -228,11 +228,11 @@ export default function ShiftCloseScreen({ onCancel }: ShiftCloseScreenProps) {
               type="submit" disabled={loading || counted === '' || !handoverTo.trim()}
               style={{
                 flex: 2, padding: '12px',
-                background: counted !== '' && handoverTo.trim() ? '#c9a96e' : '#3a3a3a',
+                background: counted !== '' && handoverTo.trim() ? 'var(--brand)' : 'var(--line)',
                 border: 'none',
-                color: counted !== '' && handoverTo.trim() ? '#1a1a1a' : '#666',
+                color: counted !== '' && handoverTo.trim() ? 'var(--on-brand)' : 'var(--faint)',
                 cursor: counted !== '' && handoverTo.trim() ? 'pointer' : 'not-allowed',
-                fontWeight: 700, fontSize: '0.95rem', borderRadius: '2px',
+                fontWeight: 700, fontSize: '0.95rem', borderRadius: 'var(--radius-sm)',
               }}
             >
               {loading ? '...' : '✓ إغلاق الوردية وطباعة Z'}
