@@ -5,7 +5,15 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff } from "@/lib/auth/staff";
-import { defaultPermissionsForRole, resolvePermissions, type PermissionsMap, type StaffRole } from "@/lib/auth/permissions";
+import {
+  defaultPermissionsForRole,
+  permissionsForJobTitle,
+  resolvePermissions,
+  roleForJobTitle,
+  type JobTitle,
+  type PermissionsMap,
+  type StaffRole,
+} from "@/lib/auth/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 
@@ -201,6 +209,7 @@ export async function updateWebStaffPermissionsAction(input: {
   user_id: string;
   role: StaffRole;
   permissions: PermissionsMap;
+  job_title?: JobTitle | null;
 }) {
   const session = await requireOwner();
   if (input.user_id === session.user.id && input.role !== "owner") {
@@ -213,26 +222,28 @@ export async function updateWebStaffPermissionsAction(input: {
     manage_staff: input.role === "owner",
   };
 
+  // Source of truth: tenant_members of THIS tenant only (RLS: tenant owner manage).
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("staff_profiles")
-    .update({
-      role: input.role,
-      permissions: mergedPerms,
-    })
-    .eq("user_id", input.user_id);
+  const memberUpdate: Record<string, unknown> = { role: input.role, permissions: mergedPerms };
+  if (input.job_title !== undefined) memberUpdate.job_title = input.job_title;
+  const { data: updated, error } = await supabase
+    .from("tenant_members")
+    .update(memberUpdate)
+    .eq("tenant_id", session.tenantId)
+    .eq("user_id", input.user_id)
+    .select("user_id");
 
   if (error) throw new Error(error.message);
+  if (!updated || updated.length === 0) {
+    throw new Error("هذا المستخدم ليس من موظفي هذا الفرع");
+  }
 
+  // Legacy staff_profiles mirror, only for a user confirmed to belong to this tenant.
   const admin = createAdminClient();
   if (admin) {
     await admin
-      .from("tenant_members")
-      .update({
-        role: input.role,
-        permissions: mergedPerms,
-      })
-      .eq("tenant_id", session.tenantId)
+      .from("staff_profiles")
+      .update({ role: input.role, permissions: mergedPerms })
       .eq("user_id", input.user_id);
   }
 
@@ -306,6 +317,7 @@ const createPosAgentSchema = z.object({
   email: z.string().trim().toLowerCase().email("البريد الإلكتروني غير صالح"),
   password: z.string().min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل"),
   role: z.enum(["staff", "admin"]).default("staff"),
+  job_title: z.enum(["manager", "cashier", "sales_rep"]).optional(),
   pin: z
     .string()
     .trim()
@@ -320,6 +332,7 @@ export async function createPosAgentAccountAction(input: {
   email: string;
   password: string;
   role?: "staff" | "admin";
+  job_title?: JobTitle;
   pin?: string;
   assigned_device_id?: string;
   permissions?: PermissionsMap;
@@ -335,6 +348,11 @@ export async function createPosAgentAccountAction(input: {
     }
 
     const data = parsed.data;
+    // A job preset (cashier / sales rep / manager) decides role + permissions server-side.
+    if (data.job_title) {
+      data.role = roleForJobTitle(data.job_title);
+      data.permissions = permissionsForJobTitle(data.job_title);
+    }
     const admin = createAdminClient();
     if (!admin) {
       return {
@@ -378,6 +396,7 @@ export async function createPosAgentAccountAction(input: {
         tenant_id: session.tenantId,
         user_id: newUserId,
         role: data.role,
+        job_title: data.job_title ?? (data.role === "admin" ? "manager" : "cashier"),
         permissions: resolvedPerms,
         is_active: true,
       });
@@ -423,6 +442,7 @@ export async function createPosAgentAccountAction(input: {
         email: data.email,
         full_name: data.full_name,
         role: data.role,
+        job_title: data.job_title ?? null,
         assigned_device_id: data.assigned_device_id || null,
       },
     });

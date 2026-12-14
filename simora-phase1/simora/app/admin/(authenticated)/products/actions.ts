@@ -1,8 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { requireStaff } from "@/lib/auth/staff";
-import { resolvePermissions } from "@/lib/auth/permissions";
+import { requireStaff, sessionCan } from "@/lib/auth/staff";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { buildStructuredSku } from "@/lib/sku";
@@ -26,7 +25,7 @@ const productSchema = z.object({
 
 export async function saveProductAction(formData: FormData) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     return { error: "غير مصرح لك بتعديل المنتجات (edit_inventory required)" };
   }
   const supabase = await createClient();
@@ -130,7 +129,7 @@ export async function saveProductAction(formData: FormData) {
 
 export async function deleteProductAction(productId: string) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بحذف المنتجات");
   }
   const supabase = await createClient();
@@ -160,7 +159,7 @@ export async function deleteProductAction(productId: string) {
 
 export async function saveVariantAction(formData: FormData) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بتعديل المتغيرات");
   }
   const supabase = await createClient();
@@ -233,7 +232,7 @@ export async function saveVariantAction(formData: FormData) {
 
 export async function deleteVariantAction(variantId: string, productId: string) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بحذف المتغيرات");
   }
   const supabase = await createClient();
@@ -248,7 +247,7 @@ export async function deleteVariantAction(variantId: string, productId: string) 
 
 export async function adjustStockAction(formData: FormData) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بتعديل المخزون");
   }
   const supabase = await createClient();
@@ -275,6 +274,9 @@ export async function adjustStockAction(formData: FormData) {
   });
 
   if (error) {
+    if (/forbidden|cross_tenant/i.test(error.message)) {
+      throw new Error("غير مصرح لك بتعديل مخزون هذا الصنف");
+    }
     const delta = new_stock - oldStock;
     if (delta !== 0) {
       const { error: movErr } = await supabase.from("stock_movements").insert({

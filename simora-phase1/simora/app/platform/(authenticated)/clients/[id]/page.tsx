@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/auth/super-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ClientDetailControls from "./ClientDetailControls";
+import BusinessGroupControl from "./BusinessGroupControl";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,17 @@ export default async function ClientControlPanelPage({
   const branches = brRes.data || [];
   const audits = audRes.data || [];
   const recentSalesCount = salesRes.count ?? 0;
+
+  // Business group (branch network). Tolerates databases where phase 14 is not applied yet.
+  const businessId: string | null = (tenant as { business_id?: string | null }).business_id ?? null;
+  const [bizRes, sibRes] = await Promise.all([
+    admin.from("businesses").select("id, name").order("name"),
+    businessId
+      ? admin.from("tenants").select("id, name, status").eq("business_id", businessId).neq("id", id).order("name")
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string; status: string }>, error: null }),
+  ]);
+  const businesses = bizRes.error ? [] : bizRes.data || [];
+  const siblingTenants = sibRes.error ? [] : sibRes.data || [];
 
   return (
     <div className="space-y-6">
@@ -121,6 +133,13 @@ export default async function ClientControlPanelPage({
           expires_at: sub?.expires_at ? sub.expires_at.slice(0, 10) : "",
         }}
         licenses={licenses}
+      />
+
+      <BusinessGroupControl
+        tenantId={tenant.id}
+        currentBusinessId={businessId}
+        businesses={businesses}
+        siblings={siblingTenants}
       />
 
       {/* Recent Audit Events */}

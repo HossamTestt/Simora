@@ -1,41 +1,41 @@
 "use server";
 
-import { requireStaff } from "@/lib/auth/staff";
-import { resolvePermissions } from "@/lib/auth/permissions";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { z } from "zod";
+import { requireStaff, sessionCan } from "@/lib/auth/staff";
+import { createClient } from "@/lib/supabase/server";
 import { writeAuditLog } from "@/lib/audit";
+import { mapInventoryDbError } from "@/lib/inventory/db-errors";
 import { revalidatePath } from "next/cache";
+
+// All writes below run with the signed-in user's session: RLS + tenant guards in the
+// database decide what is allowed. No service-role key is used here.
 
 export async function createBranchAction(formData: FormData) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بإدارة الفروع");
   }
-  const admin = createAdminClient();
-  if (!admin) throw new Error("Admin client unavailable");
 
-  const name = formData.get("name")?.toString()?.trim() || "";
-  const code = (formData.get("code")?.toString()?.trim() || "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
-  const address = formData.get("address")?.toString()?.trim() || null;
-  const phone = formData.get("phone")?.toString()?.trim() || null;
+  const name = formData.get("name")?.toString()?.trim().slice(0, 120) || "";
+  const code = (formData.get("code")?.toString()?.trim() || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);
+  const address = formData.get("address")?.toString()?.trim().slice(0, 300) || null;
+  const phone = formData.get("phone")?.toString()?.trim().slice(0, 30) || null;
 
   if (!name || !code) {
     throw new Error("اسم الفرع وكود الفرع مطلوبان");
   }
 
-  const { data: branch, error } = await admin
+  const supabase = await createClient();
+  const { data: branch, error } = await supabase
     .from("branches")
-    .insert({
-      tenant_id: session.tenantId,
-      name,
-      code,
-      address,
-      phone,
-    })
+    .insert({ tenant_id: session.tenantId, name, code, address, phone })
     .select("id, name, code")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error || !branch) {
+    if (error?.code === "23505") throw new Error("كود الفرع مستخدم بالفعل");
+    throw new Error(mapInventoryDbError(error?.message));
+  }
 
   await writeAuditLog({
     tenantId: session.tenantId,
@@ -50,76 +50,52 @@ export async function createBranchAction(formData: FormData) {
   revalidatePath("/admin/branches");
 }
 
+const transferSchema = z.object({
+  from_branch_id: z.string().uuid(),
+  to_branch_id: z.string().uuid(),
+  variant_id: z.string().uuid(),
+  qty: z.coerce.number().int().min(1).max(100000),
+  notes: z.string().trim().max(500).optional(),
+});
+
 export async function createStockTransferAction(formData: FormData) {
   const session = await requireStaff();
-  if (!resolvePermissions(session.profile.role).edit_inventory) {
+  if (!sessionCan(session, "edit_inventory")) {
     throw new Error("غير مصرح لك بتحويل المخزون");
   }
-  const admin = createAdminClient();
-  if (!admin) throw new Error("Admin client unavailable");
 
-  const from_branch_id = formData.get("from_branch_id")?.toString() || "";
-  const to_branch_id = formData.get("to_branch_id")?.toString() || "";
-  const variant_id = formData.get("variant_id")?.toString() || "";
-  const qty = Math.max(1, parseInt(formData.get("qty")?.toString() || "0", 10));
-  const notes = formData.get("notes")?.toString()?.trim() || null;
-
-  if (!from_branch_id || !to_branch_id || from_branch_id === to_branch_id || !variant_id) {
+  const parsed = transferSchema.safeParse({
+    from_branch_id: formData.get("from_branch_id")?.toString(),
+    to_branch_id: formData.get("to_branch_id")?.toString(),
+    variant_id: formData.get("variant_id")?.toString(),
+    qty: formData.get("qty")?.toString(),
+    notes: formData.get("notes")?.toString() || undefined,
+  });
+  if (!parsed.success || parsed.data.from_branch_id === parsed.data.to_branch_id) {
     throw new Error("اختر فرع المصدر وفرع الوجهة والمنتج بشكل صحيح");
   }
+  const input = parsed.data;
 
-  const transferNo = `TR-${Date.now().toString().slice(-6)}`;
-  const { data: transfer, error } = await admin
-    .from("stock_transfers")
-    .insert({
-      tenant_id: session.tenantId,
-      transfer_no: transferNo,
-      from_branch_id,
-      to_branch_id,
-      status: "completed",
-      notes,
-      created_by: session.user.id,
-      completed_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (error || !transfer) throw new Error(error?.message || "Failed to create transfer");
-
-  await admin.from("stock_transfer_items").insert({
-    transfer_id: transfer.id,
-    variant_id,
-    qty,
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("create_internal_stock_transfer", {
+    p_tenant_id: session.tenantId,
+    p_from_branch_id: input.from_branch_id,
+    p_to_branch_id: input.to_branch_id,
+    p_variant_id: input.variant_id,
+    p_qty: input.qty,
+    p_notes: input.notes ?? null,
   });
+  if (error) throw new Error(mapInventoryDbError(error.message));
 
-  // Record append-only audit movements (net 0 across tenant, audited per branch)
-  await admin.from("stock_movements").insert([
-    {
-      tenant_id: session.tenantId,
-      variant_id,
-      qty_delta: -qty,
-      reason: "transfer_out",
-      ref_id: `${transferNo}:${from_branch_id}`,
-      created_by: session.user.id,
-    },
-    {
-      tenant_id: session.tenantId,
-      variant_id,
-      qty_delta: qty,
-      reason: "transfer_in",
-      ref_id: `${transferNo}:${to_branch_id}`,
-      created_by: session.user.id,
-    },
-  ]);
-
+  const result = (data ?? {}) as { id?: string; transfer_no?: string };
   await writeAuditLog({
     tenantId: session.tenantId,
     actorId: session.user.id,
     actorEmail: session.user.email,
     action: "stock_transfer_completed",
     entityType: "stock_transfer",
-    entityId: transfer.id,
-    newValues: { transferNo, from_branch_id, to_branch_id, variant_id, qty },
+    entityId: result.id,
+    newValues: { transferNo: result.transfer_no, ...input },
   });
 
   revalidatePath("/admin/branches");

@@ -7,12 +7,13 @@ export const metadata = {
 };
 
 export default async function StocktakePage() {
-  await requireStaff();
+  const session = await requireStaff();
   const supabase = await createClient();
 
   const { data: rawVariants } = await supabase
     .from("product_variants")
     .select("id, sku, barcode, size, color, stock, products(name_ar, name_en)")
+    .eq("tenant_id", session.tenantId)
     .order("sku")
     .limit(2000);
 

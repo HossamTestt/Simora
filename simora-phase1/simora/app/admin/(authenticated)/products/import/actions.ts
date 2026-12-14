@@ -56,7 +56,7 @@ export async function importProductsBatchAction(
   options: { fileName?: string; batchId?: string } = {}
 ): Promise<ImportResult> {
   const session = await requireStaff();
-  const perms = resolvePermissions(session.profile.role);
+  const perms = resolvePermissions(session.profile.role, session.permissions);
   if (!perms.edit_inventory) {
     return {
       success: false,
@@ -313,7 +313,7 @@ export async function importProductsAction(rows: ParsedRow[]): Promise<ImportRes
  */
 export async function undoImportBatchAction(batchId: string): Promise<{ ok: boolean; reversed: number; error?: string }> {
   const session = await requireStaff();
-  const perms = resolvePermissions(session.profile.role);
+  const perms = resolvePermissions(session.profile.role, session.permissions);
   if (!perms.edit_inventory) {
     return { ok: false, reversed: 0, error: "غير مصرح لك" };
   }
@@ -355,7 +355,7 @@ export async function undoImportBatchAction(batchId: string): Promise<{ ok: bool
 
 export async function importOpeningStockAction(rows: StockRow[]): Promise<ImportResult> {
   const session = await requireStaff();
-  const perms = resolvePermissions(session.profile.role);
+  const perms = resolvePermissions(session.profile.role, session.permissions);
   if (!perms.edit_inventory) {
     return { success: false, imported: 0, autoCompleted: 0, errors: ["غير مصرح لك"] };
   }

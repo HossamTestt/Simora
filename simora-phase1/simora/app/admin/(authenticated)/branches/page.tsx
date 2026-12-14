@@ -21,7 +21,7 @@ export default async function BranchesPage() {
     const [bRes, tRes, vRes] = await Promise.all([
       supabase.from("branches").select("id, name, code, address, phone, is_active").eq("tenant_id", session.tenantId).order("created_at"),
       supabase.from("stock_transfers").select("id, transfer_no, status, notes, created_at").eq("tenant_id", session.tenantId).order("created_at", { ascending: false }).limit(20),
-      supabase.from("product_variants").select("id, sku, size, color, stock").order("sku").limit(200),
+      supabase.from("product_variants").select("id, sku, size, color, stock").eq("tenant_id", session.tenantId).order("sku").limit(200),
     ]);
     if (bRes.data) branches = bRes.data;
     if (tRes.data) transfers = tRes.data;

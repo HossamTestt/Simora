@@ -15,5 +15,8 @@ Apply these migrations strictly in numerical timestamp order:
 11. `20260101000014_phase11_super_admin_portal.sql` — Extended tenant/subscription metadata & immutable `platform_audit_logs`.
 12. `20260101000015_phase12_pos_sync_final.sql` — Drops legacy 1-arg `pos_sync`, rejects cross-tenant variants, keeps unknown variants with `NULL` + anomaly, validates return quantities.
 13. `20260101000016_phase13_security_hardening.sql` — Per-role RLS policies, strips `unit_cost`/`pin_hash` for cashiers, server-side `verify_pos_pin` with lockout, storage `<tenant_id>/...` RLS, audit triggers.
+14. `20260101000017_phase14_branch_network.sql` — Cross-tenant stock guards (stock_movements / stocktake / transfers), tenant-checked `adjust_variant_stock`, `has_tenant_permission()`, `tenant_members.job_title`, `businesses` + `tenants.business_id` (sibling branches), and inter-branch transfer requests (`branch_transfer_requests` + request/approve/reject/cancel/receive RPCs).
+
+Run `DATABASE_URL=postgres://... npm run test:db` against a throwaway Postgres to apply every migration and run the RLS / transfer scenario tests in `scripts/db-tests/`.
 
 > **Note:** Superseded `phase9_never_block_sale.sql` was folded into `20260101000015_phase12_pos_sync_final.sql` so it can never overwrite tenant-safe `pos_sync(jsonb, uuid)`.
