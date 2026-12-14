@@ -44,6 +44,54 @@ function setPinLockState(attempts: number, lockedUntil: number) {
   }
 }
 
+/** Online fallback for staff PINs created in the dashboard (server-side verify_pos_pin). */
+async function verifyPinOnline(pin: string): Promise<CashierSession | null> {
+  if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) return null;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return null;
+    const activation = (await db.metadata.get('activation_state'))?.value as
+      | { tenant_id?: string; device_id?: string }
+      | undefined;
+    const tenantId =
+      activation?.tenant_id ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null);
+    if (!tenantId) return null;
+    const deviceId =
+      (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) ||
+      activation?.device_id ||
+      'POS-01';
+    const devicePrefix =
+      (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
+    const { data, error } = await supabase.rpc('verify_pos_pin', {
+      p_tenant_id: tenantId,
+      p_device_id: deviceId,
+      p_pin: pin,
+    });
+    if (error || !data) return null;
+    const res = data as {
+      ok: boolean;
+      staff?: { id: string; auth_user_id?: string | null; full_name?: string; role?: string; permissions?: Record<string, boolean> };
+    };
+    if (!res.ok || !res.staff) return null;
+    const userId = String(res.staff.auth_user_id || res.staff.id);
+    const prev = await db.cashier_sessions.get(userId);
+    const session: CashierSession = {
+      user_id: userId,
+      full_name: res.staff.full_name || prev?.full_name || 'Staff',
+      role: res.staff.role || prev?.role || 'staff',
+      pin_hash: await hashPin(pin),
+      permissions: res.staff.permissions || prev?.permissions || {},
+      device_id: deviceId,
+      device_prefix: devicePrefix,
+      shift_id: prev?.shift_id ?? null,
+    };
+    await db.cashier_sessions.put(session);
+    return session;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginScreen({ onLoginSuccess }: Props) {
   const { setSession, setShift, lang, toggleLang } = useSessionStore();
   const t = getPOSText(lang);
@@ -117,12 +165,30 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
 
       setLoadingStatus(t.syncingCatalog);
 
-      const { data: membership, error: memError } = await supabase
+      // A device activated with a license code is bound to that tenant: only accept a member of it.
+      const priorMeta = await db.metadata.get('activation_state');
+      const priorActivation = (priorMeta?.value ?? {}) as Record<string, unknown>;
+      const licensedTenantId =
+        typeof priorActivation.license_id === 'string' && typeof priorActivation.tenant_id === 'string'
+          ? priorActivation.tenant_id
+          : null;
+
+      let membershipQuery = supabase
         .from('tenant_members')
         .select('tenant_id, role, permissions, tenants(id, name, slug)')
         .eq('user_id', authData.user.id)
-        .eq('is_active', true)
-        .maybeSingle();
+        .eq('is_active', true);
+      if (licensedTenantId) membershipQuery = membershipQuery.eq('tenant_id', licensedTenantId);
+      const { data: membership, error: memError } = await membershipQuery.limit(1).maybeSingle();
+
+      if (licensedTenantId && !membership) {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error(
+          isAr
+            ? 'هذا الحساب ليس موظفاً في المتجر المفعّل على هذا الجهاز.'
+            : 'This account is not a member of the store this device is activated for.'
+        );
+      }
 
       if (memError || !membership) {
         const storedTenantId =
@@ -143,7 +209,9 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
       const tenantSlug = tenantData?.slug || 'simora';
 
       const activeDeviceId =
-        (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
+        (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) ||
+        (typeof priorActivation.device_id === 'string' ? priorActivation.device_id : '') ||
+        'POS-01';
       const activePrefix =
         (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
 
@@ -151,16 +219,21 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem('simora_pos_tenant_id', tenantId);
         }
+        // Merge, never overwrite: keeps license_id / hardware_fingerprint from device activation.
         await db.metadata.put({
           key: 'activation_state',
           value: {
+            ...priorActivation,
             tenant_id: tenantId,
             device_id: activeDeviceId,
             tenant_name: tenantName,
             tenant_slug: tenantSlug,
             user_id: authData.user.id,
             email: authData.user.email,
-            activated_at: new Date().toISOString(),
+            activated_at:
+              typeof priorActivation.activated_at === 'string'
+                ? priorActivation.activated_at
+                : new Date().toISOString(),
           },
         });
       }
@@ -257,7 +330,12 @@ export default function LoginScreen({ onLoginSuccess }: Props) {
         try {
           const hashed = await hashPin(pinInput);
           const allStaff = await db.cashier_sessions.toArray();
-          const matched = allStaff.find((s) => s.pin_hash === hashed);
+          let matched = allStaff.find((s) => s.pin_hash === hashed);
+          if (!matched) {
+            // PIN set from the dashboard: verify it server-side once, then remember it on this
+            // device so the cashier can unlock offline later. Hashes never leave the server.
+            matched = (await verifyPinOnline(pinInput)) ?? undefined;
+          }
           if (matched) {
             setPinLockState(0, 0);
             await finalizeLogin(matched);

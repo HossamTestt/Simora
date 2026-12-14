@@ -1,28 +1,50 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSessionStore } from './stores/sessionStore';
 import LoginScreen from './screens/LoginScreen';
+import DeviceActivationScreen, { FORCE_ACTIVATION_KEY } from './screens/DeviceActivationScreen';
 import ShiftOpenScreen from './screens/ShiftOpenScreen';
 import POSScreen from './screens/POSScreen';
-import { supabase } from './lib/supabase';
+import { supabase, isSupabaseConfigured } from './lib/supabase';
 import db from './lib/db/schema';
 import type { CashierSession } from './types/pos';
 
 // ─── State machine ───────────────────────────────────────────────────────────
 // 0. 'checking'    — verifying if existing auth session / offline activation exists
+//    'activation'  — fresh install: device must be activated with a license code first.
+//                    Existing installs (activation_state, cached cashiers or queued sales) skip it.
 // 1. 'login'       — no auth session or Quick PIN lock → LoginScreen
 // 2. 'shift_open'  — authenticated cashier, no open shift → ShiftOpenScreen
 // 3. 'pos'         — authenticated cashier + open shift → POSScreen
 
-type AppState = 'checking' | 'login' | 'shift_open' | 'pos';
+type AppState = 'checking' | 'activation' | 'login' | 'shift_open' | 'pos';
 
 export default function App() {
   const { cashier, shift, setSession, setShift } = useSessionStore();
   const [appState, setAppState] = useState<AppState>('checking');
+  const [checkNonce, setCheckNonce] = useState(0);
+  const handleActivated = useCallback(() => {
+    setAppState('checking');
+    setCheckNonce((n) => n + 1);
+  }, []);
 
   // Check auth session or offline activation on startup
   useEffect(() => {
     async function checkAuth() {
       try {
+        if (isSupabaseConfigured) {
+          const [activation, cachedCount, queuedCount] = await Promise.all([
+            db.metadata.get('activation_state'),
+            db.cashier_sessions.count(),
+            db.outbox.count(),
+          ]);
+          const licensed = Boolean((activation?.value as { license_id?: string } | undefined)?.license_id);
+          const forced = typeof localStorage !== 'undefined' && localStorage.getItem(FORCE_ACTIVATION_KEY) === '1';
+          if ((!activation?.value && cachedCount === 0 && queuedCount === 0) || (forced && !licensed)) {
+            setAppState('activation');
+            return;
+          }
+        }
+
         const { data: sessionData } = await supabase.auth.getSession();
         const authUser = sessionData.session?.user ?? null;
 
@@ -104,11 +126,11 @@ export default function App() {
     }
 
     checkAuth();
-  }, [setSession, setShift]);
+  }, [setSession, setShift, checkNonce]);
 
   // Sync state machine when cashier or shift changes
   useEffect(() => {
-    if (appState === 'checking') return;
+    if (appState === 'checking' || appState === 'activation') return;
 
     if (!cashier) {
       setAppState('login');
@@ -137,6 +159,12 @@ export default function App() {
       >
         SIMORA POS
       </div>
+    );
+  }
+
+  if (appState === 'activation') {
+    return (
+      <DeviceActivationScreen onActivated={handleActivated} />
     );
   }
 

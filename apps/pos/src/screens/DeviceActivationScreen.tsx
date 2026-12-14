@@ -43,6 +43,9 @@ function formatCode(raw: string): string {
   return formatted;
 }
 
+/** Set by the POS when the server says this device has no valid license (legacy installs). */
+export const FORCE_ACTIVATION_KEY = 'simora_pos_force_activation';
+
 // ─── Component ─────────────────────────────────────────────────────────────
 
 interface Props {
@@ -60,8 +63,9 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
   useEffect(() => {
     db.metadata.get('activation_state').then((meta) => {
       if (meta?.value && typeof meta.value === 'object') {
-        const state = meta.value as { tenant_id?: string; device_id?: string; activated_at?: string };
-        if (state.tenant_id && state.device_id) {
+        const state = meta.value as { tenant_id?: string; device_id?: string; license_id?: string };
+        const forced = typeof localStorage !== 'undefined' && localStorage.getItem(FORCE_ACTIVATION_KEY) === '1';
+        if (state.tenant_id && state.device_id && (state.license_id || !forced)) {
           // Already activated — notify parent immediately
           onActivated();
           return;
@@ -111,11 +115,22 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
         device_id?: string;
         tenant_name?: string;
         tenant_slug?: string;
+        device_prefix?: string;
+        license_id?: string;
+        expires_at?: string | null;
         error?: string;
       };
 
       if (!result?.success) {
         throw new Error(result?.error || 'فشل التفعيل — تحقق من الكود وأعد المحاولة');
+      }
+
+      // Never re-point a device that still holds unsynced sales of ANOTHER store: they would be
+      // uploaded into the wrong tenant. The sales stay on this device untouched.
+      const previous = (await db.metadata.get('activation_state'))?.value as { tenant_id?: string } | undefined;
+      const queued = await db.outbox.count();
+      if (previous?.tenant_id && previous.tenant_id !== result.tenant_id && queued > 0) {
+        throw new Error('pending_sales_other_tenant');
       }
 
       // Store activation state in Dexie metadata
@@ -127,8 +142,10 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
           tenant_name: result.tenant_name,
           tenant_slug: result.tenant_slug,
           hardware_fingerprint: fingerprint,
+          license_id: result.license_id,
+          device_prefix: result.device_prefix,
+          subscription_expires_at: result.expires_at ?? null,
           activated_at: new Date().toISOString(),
-          activation_code: cleanCode,
         },
       });
 
@@ -136,6 +153,8 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('simora_pos_tenant_id', result.tenant_id!);
         localStorage.setItem('simora_pos_device_id', result.device_id!);
+        localStorage.removeItem(FORCE_ACTIVATION_KEY);
+        if (result.device_prefix) localStorage.setItem('simora_pos_device_prefix', result.device_prefix);
       }
 
       onActivated();
@@ -153,6 +172,11 @@ export default function DeviceActivationScreen({ onActivated }: Props) {
     if (msg.includes('already_activated')) return 'هذا الكود مستخدم بالفعل على جهاز آخر';
     if (msg.includes('device_limit')) return 'تم بلوغ الحد الأقصى لعدد الأجهزة المسموح بها في الاشتراك';
     if (msg.includes('tenant_suspended')) return 'حساب المتجر موقوف — تواصل مع الدعم الفني';
+    if (msg.includes('pending_sales_other_tenant')) return 'يوجد مبيعات غير مُزامنة لمتجر آخر على هذا الجهاز — قم بمزامنتها أولاً قبل التفعيل لمتجر مختلف';
+    if (msg.includes('subscription_expired')) return 'انتهى اشتراك المتجر — تواصل مع 911 Systems للتجديد';
+    if (msg.includes('subscription_suspended')) return 'الاشتراك موقوف — تواصل مع 911 Systems';
+    if (msg.includes('license_revoked') || msg.includes('license_expired')) return 'كود التفعيل ملغي أو منتهي';
+    if (msg.includes('license_bound_to_another_device')) return 'هذا الكود مفعّل بالفعل على جهاز آخر';
     if (msg.includes('AUTH_REQUIRED') || msg.includes('auth')) return 'خطأ في الاتصال بالخادم — تأكد من الاتصال بالإنترنت';
     if (msg.includes('fetch') || msg.includes('network')) return 'لا يوجد اتصال بالإنترنت — التفعيل يتطلب اتصالاً';
     return msg;
