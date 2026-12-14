@@ -251,6 +251,23 @@ export async function updateWebStaffPermissionsAction(input: {
   return { success: true };
 }
 
+const LICENSE_ERRORS: Record<string, string> = {
+  device_limit_reached: "تم الوصول للحد الأقصى للأجهزة في باقتك. تواصل مع 911 Systems للترقية أو ألغِ ترخيصاً قديماً.",
+  subscription_expired: "انتهى الاشتراك — تواصل مع 911 Systems للتجديد.",
+  subscription_suspended: "الاشتراك موقوف حالياً.",
+  tenant_suspended: "حساب المتجر موقوف.",
+  invalid_device_prefix: "بادئة الجهاز يجب أن تكون من 1 إلى 6 حروف إنجليزية أو أرقام.",
+  forbidden: "غير مصرح لك بإدارة تراخيص هذا الفرع.",
+};
+
+function licenseErrorMessage(message: string): string {
+  const key = Object.keys(LICENSE_ERRORS).find((k) => message.includes(k));
+  return key ? LICENSE_ERRORS[key] : message;
+}
+
+// Licenses are written only by the database (create_pos_license / revoke_pos_license), which
+// enforces the device limit and subscription state set by Super Admin. Direct table writes are
+// reserved for platform admins (RLS, migration 20260101000018).
 export async function createLicenseAction(input: {
   device_name: string;
   device_prefix: string;
@@ -258,56 +275,26 @@ export async function createLicenseAction(input: {
   const session = await requireAdmin();
   const supabase = await createClient();
 
-  const deviceName = input.device_name.trim() || "POS Terminal";
-  const prefix = (input.device_prefix.trim() || "P1").toUpperCase();
-
-  const { data: sub } = await supabase
-    .from("tenant_subscriptions")
-    .select("device_limit, status")
-    .eq("tenant_id", session.tenantId)
-    .maybeSingle();
-
-  if (sub) {
-    if (sub.status === "suspended" || sub.status === "cancelled") {
-      throw new Error("الاشتراك موقوف حالياً");
-    }
-    const { count } = await supabase
-      .from("licenses")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", session.tenantId)
-      .in("status", ["unpaired", "active"]);
-    if ((count ?? 0) >= sub.device_limit) {
-      throw new Error(`تم الوصول للحد الأقصى للأجهزة (${sub.device_limit}). قم بترقية الباقة أو إلغاء ترخيص قديم.`);
-    }
-  }
-
-  const bytes = crypto.randomBytes(6).toString("hex").toUpperCase();
-  const activation_code = `SIMORA-${bytes.slice(0, 4)}-${bytes.slice(4, 8)}-${bytes.slice(8, 12)}`;
-
-  const { error } = await supabase.from("licenses").insert({
-    tenant_id: session.tenantId,
-    activation_code,
-    device_name: deviceName,
-    device_prefix: prefix,
-    status: "unpaired",
+  const { data, error } = await supabase.rpc("create_pos_license", {
+    p_tenant_id: session.tenantId,
+    p_device_name: input.device_name.trim() || "POS Terminal",
+    p_device_prefix: (input.device_prefix.trim() || "P1").toUpperCase(),
   });
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(licenseErrorMessage(error.message));
+  const result = data as { activation_code?: string } | null;
+  if (!result?.activation_code) throw new Error("تعذر إنشاء كود التفعيل");
   revalidatePath("/admin/devices");
-  return { success: true, activation_code };
+  return { success: true, activation_code: result.activation_code };
 }
 
 export async function revokeLicenseAction(licenseId: string) {
-  const session = await requireAdmin();
+  await requireAdmin();
   const supabase = await createClient();
 
-  const { error } = await supabase
-    .from("licenses")
-    .update({ status: "revoked" })
-    .eq("id", licenseId)
-    .eq("tenant_id", session.tenantId);
+  const { error } = await supabase.rpc("revoke_pos_license", { p_license_id: licenseId });
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(licenseErrorMessage(error.message));
   revalidatePath("/admin/devices");
   return { success: true };
 }

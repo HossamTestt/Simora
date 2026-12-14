@@ -128,6 +128,9 @@ export interface SyncQueueItem {
   attempts: number;
   next_retry_at?: string;
   last_error?: string;
+  /** Set when the item was rejected permanently (dead-letter). It stays in the outbox, is never
+   *  retried automatically, and can be exported or requeued from the sync queue modal. */
+  dead_at?: string;
 }
 
 export interface SyncItemResult {

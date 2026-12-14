@@ -1,6 +1,7 @@
 import { supabase } from '../supabase';
 import db, { type StoredProduct, type StoredVariant } from '../db/schema';
 import type { BrandSettings } from '../../types/pos';
+import { mergeStaffSessions, type ServerStaff } from './staffMerge';
 
 export const EXPECTED_SCHEMA_MAJOR = '1.';
 
@@ -70,7 +71,10 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
 
   const products: StoredProduct[] = Array.isArray(data?.products) ? data.products : [];
   const variants: StoredVariant[] = Array.isArray(data?.variants) ? data.variants : [];
-  const staffList = Array.isArray(data?.staff) ? data.staff : [];
+  const staffList: ServerStaff[] = Array.isArray(data?.staff) ? data.staff : [];
+  const revokedStaffIds: string[] = Array.isArray(data?.revoked_staff_ids)
+    ? (data.revoked_staff_ids as unknown[]).map(String)
+    : [];
   const devicesList = Array.isArray(data?.devices) ? data.devices : [];
   const settingsObj = (data?.settings ?? {}) as Record<string, unknown>;
   const serverTime = String(data?.server_time ?? new Date().toISOString());
@@ -105,24 +109,22 @@ export async function syncCatalog(forceFull = false): Promise<CatalogSyncResult>
         await db.catalog_variants.bulkPut(adjustedVariants);
       }
 
-      if (staffList.length > 0) {
+      if (staffList.length > 0 || revokedStaffIds.length > 0) {
         const activeDeviceId =
           (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_id')) || 'POS-01';
         const activePrefix =
           (typeof localStorage !== 'undefined' && localStorage.getItem('simora_pos_device_prefix')) || 'P1';
-        await db.cashier_sessions.clear();
-        await db.cashier_sessions.bulkPut(
-          staffList.map((st: Record<string, unknown>) => ({
-            user_id: String(st.auth_user_id || st.id),
-            full_name: String(st.full_name || 'Staff'),
-            role: String(st.role || 'staff'),
-            pin_hash: String(st.pin_hash || ''),
-            permissions: (st.permissions as Record<string, boolean>) || {},
-            device_id: activeDeviceId,
-            device_prefix: activePrefix,
-            shift_id: null,
-          }))
-        );
+        // Never clear the table: local Quick PINs exist only on this device and must survive sync.
+        const existing = await db.cashier_sessions.toArray();
+        const { upserts, deleteUserIds } = mergeStaffSessions({
+          existing,
+          serverStaff: staffList,
+          revokedIds: revokedStaffIds,
+          deviceId: activeDeviceId,
+          devicePrefix: activePrefix,
+        });
+        if (deleteUserIds.length > 0) await db.cashier_sessions.bulkDelete(deleteUserIds);
+        if (upserts.length > 0) await db.cashier_sessions.bulkPut(upserts);
       }
 
       if (devicesList.length > 0) {

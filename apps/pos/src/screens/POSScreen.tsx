@@ -8,7 +8,8 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { syncCatalog } from '../lib/sync/catalogSync';
 import { recordSaleOffline } from '../lib/sync/outbox';
 import { flushOutbox } from '../lib/sync/syncEngine';
-import { validateLicense, type LicenseStatus } from '../lib/license';
+import { validateLicense, ACTIVATION_FIXABLE_REASONS, type LicenseStatus } from '../lib/license';
+import { FORCE_ACTIVATION_KEY } from './DeviceActivationScreen';
 import ShiftCloseScreen from './ShiftCloseScreen';
 import ReceiptView, { type ReceiptData } from '../components/receipt/ReceiptView';
 import ReturnExchangeModal from '../components/pos/ReturnExchangeModal';
@@ -721,6 +722,20 @@ export default function POSScreen() {
           ⚠️ <strong>{isAr ? 'تنبيه النظام (وضع القراءة فقط):' : 'System Alert (Read-Only Mode):'}</strong>
           <br />
           {licenseInfo.reason || (isAr ? 'الاشتراك غير سارٍ. تم تعطيل عمليات البيع.' : 'Subscription inactive. Sales disabled.')}
+          {licenseInfo.code && ACTIVATION_FIXABLE_REASONS.includes(licenseInfo.code) && (
+            <div style={{ marginTop: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(FORCE_ACTIVATION_KEY, '1');
+                  window.location.reload();
+                }}
+                style={{ padding: '6px 14px', background: '#D4AF37', border: 'none', color: '#0A0A0A', fontWeight: 700, cursor: 'pointer', borderRadius: '2px' }}
+              >
+                {isAr ? '🔑 تفعيل الجهاز بكود ترخيص' : '🔑 Activate device with license code'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

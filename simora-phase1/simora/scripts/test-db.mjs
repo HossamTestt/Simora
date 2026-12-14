@@ -96,6 +96,11 @@ try {
   const passed = await runBranchNetworkTests(client);
   for (const name of passed) console.log(`  ✓ ${name}`);
 
+  // 7. Phase 15 scenario tests: server-side POS licensing, PIN privacy, expiry without sale loss
+  const { runPosLicensingTests } = await import("./db-tests/pos-licensing.mjs");
+  const licensingPassed = await runPosLicensingTests(client);
+  for (const name of licensingPassed) console.log(`  ✓ ${name}`);
+
   console.log("✓ All Postgres migration & RLS assertions PASSED.");
 } finally {
   await client.end();

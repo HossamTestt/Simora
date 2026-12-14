@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from '../supabase';
 import db from '../db/schema';
 import type { SyncItemResult } from '../../types/pos';
 import { syncCatalog } from './catalogSync';
+import { decideBatchFailure, decideItemFailure } from './errorPolicy';
 
 const MAX_BATCH_SIZE = 50;
 
@@ -10,12 +11,38 @@ export interface SyncRunSummary {
   duplicates: number;
   failed: number;
   pendingRemaining: number;
+  /** Items moved to dead-letter during this run (kept locally, not retried automatically). */
+  deadLettered?: number;
   schemaIncompatible?: boolean;
   error?: string;
 }
 
+/** Items still waiting to be synced (excludes dead-lettered items). */
 export async function getPendingCount(): Promise<number> {
-  return db.outbox.count();
+  return db.outbox.filter((item) => !item.dead_at).count();
+}
+
+/** Items the server rejected permanently. They are kept for export / manual requeue. */
+export async function getDeadLetterCount(): Promise<number> {
+  return db.outbox.filter((item) => Boolean(item.dead_at)).count();
+}
+
+/** Put every dead-lettered item back in the queue (e.g. after the data was fixed server-side). */
+export async function requeueDeadLetters(): Promise<number> {
+  const nowIso = new Date().toISOString();
+  return db.outbox
+    .filter((item) => Boolean(item.dead_at))
+    .modify({ dead_at: undefined, attempts: 0, next_retry_at: nowIso });
+}
+
+interface ActivationInfo {
+  tenant_id?: string;
+  hardware_fingerprint?: string;
+}
+
+async function readActivation(): Promise<ActivationInfo> {
+  const activationMeta = await db.metadata.get('activation_state');
+  return (activationMeta?.value as ActivationInfo | undefined) ?? {};
 }
 
 export async function flushOutbox(): Promise<SyncRunSummary> {
@@ -39,12 +66,14 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
 
   const allPending = await db.outbox.orderBy('created_at').toArray();
   const dueItems = allPending
+    .filter((item) => !item.dead_at)
     .filter((item) => !item.next_retry_at || item.next_retry_at <= nowIso)
     .slice(0, MAX_BATCH_SIZE);
 
   let synced = 0;
   let duplicates = 0;
   let failed = 0;
+  let deadLettered = 0;
   let firstError: string | undefined;
 
   if (dueItems.length > 0) {
@@ -54,23 +83,26 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
       payload: item.payload,
     }));
 
-    // Resolve tenant_id from activation state (Phase 9+)
-    const activationMeta = await db.metadata.get('activation_state');
-    const activationState = activationMeta?.value as { tenant_id?: string } | undefined;
-    const tenantId: string | null = activationState?.tenant_id
+    // Resolve tenant_id + device fingerprint from activation state (Phase 9+ / Phase 15)
+    const activationState = await readActivation();
+    const tenantId: string | null = activationState.tenant_id
       ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_tenant_id') : null)
       ?? null;
 
     const rpcArgs: Record<string, unknown> = { p_batch: batch };
     if (tenantId) rpcArgs.p_tenant_id = tenantId;
+    // The server binds licensed devices to this fingerprint (license enforcement, phase 15).
+    if (activationState.hardware_fingerprint) {
+      rpcArgs.p_hardware_fingerprint = activationState.hardware_fingerprint;
+    }
 
     const { data, error } = await supabase.rpc('pos_sync', rpcArgs);
 
     if (error) {
-      // Network or RPC-level failure: apply backoff to all items in batch
+      // Network or RPC-level failure (incl. expired subscription / suspended tenant): nothing was
+      // accepted server-side, so every item stays queued with backoff. Never dead-lettered here.
       for (const item of dueItems) {
-        const attempts = item.attempts + 1;
-        const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
+        const { attempts, delayMs } = decideBatchFailure(item.attempts, error.message);
         await db.outbox.update(item.id, {
           attempts,
           next_retry_at: new Date(Date.now() + delayMs).toISOString(),
@@ -141,13 +173,22 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
               await db.sales.update(saleId, { receipt_no: patchedReceipt }).catch(() => {});
               continue;
             }
-            const attempts = item.attempts + 1;
-            const delayMs = Math.min(300_000, Math.pow(2, attempts) * 5_000);
-            await db.outbox.update(item.id, {
-              attempts,
-              next_retry_at: new Date(Date.now() + delayMs).toISOString(),
-              last_error: res.error ?? 'Unknown server error',
-            });
+            const decision = decideItemFailure(item.attempts, res.error);
+            if (decision.action === 'dead_letter') {
+              deadLettered++;
+              await db.outbox.update(item.id, {
+                attempts: decision.attempts,
+                dead_at: nowIso,
+                next_retry_at: undefined,
+                last_error: res.error ?? 'Unknown server error',
+              });
+            } else {
+              await db.outbox.update(item.id, {
+                attempts: decision.attempts,
+                next_retry_at: new Date(Date.now() + decision.delayMs).toISOString(),
+                last_error: res.error ?? 'Unknown server error',
+              });
+            }
           }
         }
       }
@@ -168,5 +209,5 @@ export async function flushOutbox(): Promise<SyncRunSummary> {
   }
 
   const pendingRemaining = await getPendingCount();
-  return { synced, duplicates, failed, pendingRemaining, schemaIncompatible, error: firstError };
+  return { synced, duplicates, failed, deadLettered, pendingRemaining, schemaIncompatible, error: firstError };
 }

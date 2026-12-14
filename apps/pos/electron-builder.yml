@@ -20,5 +20,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  deleteAppDataOnUninstall: true
+  # Never delete %APPDATA% on uninstall: it holds the offline Dexie DB with unsynced sales.
+  deleteAppDataOnUninstall: false
   artifactName: "SIMORA POS-Setup-${version}.${ext}"

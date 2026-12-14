@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSessionStore } from '../../stores/sessionStore';
 import { Badge } from '../ui/Badge';
-import { flushOutbox, getPendingCount } from '../../lib/sync/syncEngine';
+import { flushOutbox, getPendingCount, getDeadLetterCount, requeueDeadLetters } from '../../lib/sync/syncEngine';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getPOSText } from '../../lib/i18n';
 import { Brand911Logo } from '../ui/Brand911Logo';
@@ -13,6 +13,7 @@ interface OutboxEntry {
   attempts: number;
   created_at: string;
   last_error?: string;
+  dead_at?: string;
 }
 
 interface POSLayoutProps {
@@ -25,6 +26,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
   const { cashier, shift, isOnline, lang, toggleLang } = useSessionStore();
   const t = getPOSText(lang);
   const [pendingCount, setPendingCount] = useState(0);
+  const [deadCount, setDeadCount] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(
     () => (typeof localStorage !== 'undefined' ? localStorage.getItem('simora_pos_last_sync') : null)
   );
@@ -52,8 +54,9 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
 
   const refreshPending = useCallback(async () => {
     try {
-      const count = await getPendingCount();
+      const [count, dead] = await Promise.all([getPendingCount(), getDeadLetterCount()]);
       setPendingCount(count);
+      setDeadCount(dead);
     } catch {
       // Ignore if IndexedDB not ready
     }
@@ -82,6 +85,7 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
     try {
       const res = await flushOutbox();
       setPendingCount(res.pendingRemaining);
+      setDeadCount(await getDeadLetterCount());
       if (!res.error && res.failed === 0) {
         const nowStr = new Date().toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-EG', {
           hour: '2-digit',
@@ -306,6 +310,22 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
           >
             {lang === 'ar' ? 'EN' : 'عربي'}
           </button>
+          {deadCount > 0 && (
+            <button
+              type="button"
+              onClick={async () => {
+                const list = await db.outbox.toArray();
+                setOutboxItems(list);
+                setShowOutboxModal(true);
+              }}
+              title={lang === 'ar' ? 'عمليات رفضها الخادم — محفوظة على الجهاز' : 'Rejected by server — kept on this device'}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+            >
+              <Badge color="red">
+                ⚠ {deadCount} {lang === 'ar' ? 'فشلت المزامنة' : 'Sync failed'}
+              </Badge>
+            </button>
+          )}
           {pendingCount > 0 && (
             <button
               type="button"
@@ -489,6 +509,13 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
                     <div style={{ color: '#aaa', marginTop: '4px' }}>
                       {lang === 'ar' ? `محاولات: ${it.attempts}` : `Attempts: ${it.attempts}`}
                     </div>
+                    {it.dead_at && (
+                      <div style={{ color: '#f87171', marginTop: '4px', fontWeight: 700 }}>
+                        {lang === 'ar'
+                          ? '⛔ رفضها الخادم نهائياً — محفوظة على الجهاز ولن يُعاد إرسالها تلقائياً'
+                          : '⛔ Rejected permanently — kept on this device, not retried automatically'}
+                      </div>
+                    )}
                     {it.last_error && (
                       <div style={{ color: '#f87171', marginTop: '4px' }}>
                         {lang === 'ar' ? `سبب التأخير: ${it.last_error}` : `Error: ${it.last_error}`}
@@ -514,6 +541,20 @@ export function POSLayout({ left, right, onSyncComplete }: POSLayoutProps) {
               >
                 {lang === 'ar' ? '⬇ تصدير نسخة احتياطية JSON' : '⬇ Export Backup JSON'}
               </button>
+              {outboxItems.some((it) => it.dead_at) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await requeueDeadLetters();
+                    await refreshPending();
+                    await handleSyncNow();
+                    setOutboxItems(await db.outbox.toArray());
+                  }}
+                  style={{ padding: '8px 12px', background: '#2b0d0d', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.75rem', cursor: 'pointer' }}
+                >
+                  {lang === 'ar' ? '↻ إعادة محاولة العمليات المرفوضة' : '↻ Retry rejected operations'}
+                </button>
+              )}
               <button
                 onClick={async () => {
                   await handleSyncNow();
