@@ -8,12 +8,12 @@ interface BadgeProps {
 }
 
 const colorMap: Record<BadgeColor, { background: string; color: string }> = {
-  gold: { background: '#3d2f10', color: '#c9a96e' },
-  green: { background: '#0d2b1a', color: '#4ade80' },
-  red: { background: '#2b0d0d', color: '#f87171' },
-  blue: { background: '#0d1b2b', color: '#60a5fa' },
-  amber: { background: '#2b1f0d', color: '#fbbf24' },
-  gray: { background: '#2a2a2a', color: '#a0a0a0' },
+  gold: { background: 'var(--brand-soft)', color: 'var(--brand-text)' },
+  green: { background: 'var(--ok-bg)', color: 'var(--ok)' },
+  red: { background: 'var(--bad-bg)', color: 'var(--bad)' },
+  blue: { background: 'var(--info-bg)', color: 'var(--info)' },
+  amber: { background: 'var(--warn-bg)', color: 'var(--warn)' },
+  gray: { background: 'var(--surface-2)', color: 'var(--muted)' },
 };
 
 export function Badge({ children, color = 'gray' }: BadgeProps) {

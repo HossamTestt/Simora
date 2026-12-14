@@ -25,16 +25,16 @@ export function Input({
 
   const labelStyle: React.CSSProperties = {
     fontSize: '0.875rem',
-    color: '#a0a0a0',
+    color: 'var(--muted)',
     fontWeight: 500,
   };
 
   const inputStyle: React.CSSProperties = {
-    background: '#2a2a2a',
-    border: `1px solid ${error ? '#dc2626' : '#3a3a3a'}`,
+    background: 'var(--surface-2)',
+    border: `1px solid ${error ? '#dc2626' : 'var(--line)'}`,
     borderRadius: '0.5rem',
     padding: '8px 12px',
-    color: '#f5f5f5',
+    color: 'var(--text)',
     fontSize: '1rem',
     outline: 'none',
     width: fullWidth ? '100%' : undefined,

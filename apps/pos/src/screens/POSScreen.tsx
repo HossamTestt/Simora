@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { POSLayout } from '../components/layout/POSLayout';
 import { useCartStore } from '../stores/cartStore';
 import { useSessionStore } from '../stores/sessionStore';
-import type { Variant, SalePayment, PaymentMethod, BrandSettings } from '../types/pos';
+import type { Variant, Product, SalePayment, PaymentMethod, BrandSettings } from '../types/pos';
 import db from '../lib/db/schema';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { syncCatalog } from '../lib/sync/catalogSync';
@@ -14,6 +14,10 @@ import ShiftCloseScreen from './ShiftCloseScreen';
 import ReceiptView, { type ReceiptData } from '../components/receipt/ReceiptView';
 import ReturnExchangeModal from '../components/pos/ReturnExchangeModal';
 import DiscountOverrideModal from '../components/pos/DiscountOverrideModal';
+import ProductGrid from '../components/pos/ProductGrid';
+import { groupVariants, filterGroups, FALLBACK_CATEGORY } from '../lib/catalogView';
+import { formatMoney, friendlySyncError } from '../lib/format';
+import { applyTheme, BRAND_NAME } from '../lib/theme';
 
 // ─── Barcode scanner buffer (HID USB) ────────────────────────────────────────
 const SCAN_TIMEOUT_MS = 80;
@@ -52,25 +56,46 @@ function useBarcodeScanner(onScan: (barcode: string) => void) {
 }
 
 // ─── Split Payment Modal ──────────────────────────────────────────────────────
+/** Cash amounts a customer is likely to hand over: exact, then the next round notes. */
+export function quickCashAmounts(total: number): number[] {
+  const exact = Math.ceil(total);
+  const out = new Set<number>([exact]);
+  for (const step of [50, 100, 200, 500]) {
+    const v = Math.ceil(total / step) * step;
+    if (v > exact) out.add(v);
+    if (out.size >= 4) break;
+  }
+  return Array.from(out).sort((x, y) => x - y);
+}
+
 function PaymentModal({
   total,
+  lang,
+  currency,
   onConfirm,
   onClose,
 }: {
   total: number;
+  lang: 'ar' | 'en';
+  currency: string;
   onConfirm: (payments: SalePayment[]) => void;
   onClose: () => void;
 }) {
+  const isAr = lang === 'ar';
+  const money = (n: number) => formatMoney(n, lang, currency);
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [amountInput, setAmountInput] = useState(String(Math.ceil(total)));
   const [reference, setReference] = useState('');
   const [payments, setPayments] = useState<SalePayment[]>([]);
+  // Guards against a double Enter / double click recording the same sale twice.
+  const submittedRef = useRef(false);
 
   const paidSoFar = payments.reduce((s, p) => s + p.amount, 0);
   const remaining = Math.max(0, total - paidSoFar);
   const currentAmt = parseFloat(amountInput) || 0;
   const totalWithCurrent = paidSoFar + currentAmt;
   const change = Math.max(0, totalWithCurrent - total);
+  const canComplete = totalWithCurrent >= total;
 
   function addPartialPayment() {
     if (currentAmt <= 0) return;
@@ -96,19 +121,25 @@ function PaymentModal({
         : payments;
 
     const finalSum = finalPayments.reduce((s, p) => s + p.amount, 0);
-    if (finalSum < total) return;
+    if (finalSum < total || submittedRef.current) return;
+    submittedRef.current = true;
     onConfirm(finalPayments);
   }
 
   const METHODS: Array<{ value: PaymentMethod; label: string }> = [
-    { value: 'cash', label: 'نقدي Cash' },
-    { value: 'card', label: 'بطاقة Card' },
-    { value: 'instapay', label: 'InstaPay' },
-    { value: 'vodafone_cash', label: 'فودافون كاش' },
+    { value: 'cash', label: isAr ? 'كاش' : 'Cash' },
+    { value: 'card', label: isAr ? 'فيزا / كارت' : 'Card' },
+    { value: 'instapay', label: isAr ? 'إنستاباي' : 'InstaPay' },
+    { value: 'vodafone_cash', label: isAr ? 'فودافون كاش' : 'Vodafone Cash' },
   ];
+  const methodLabel = (m: PaymentMethod) => METHODS.find((x) => x.value === m)?.label ?? m;
 
   return (
     <div
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+        if (e.key === 'Enter' && canComplete) handleComplete();
+      }}
       style={{
         position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
@@ -116,49 +147,47 @@ function PaymentModal({
     >
       <div
         style={{
-          background: '#242424', border: '1px solid #3a3a3a', padding: '28px',
-          width: '400px', borderRadius: '4px', direction: 'rtl',
+          background: 'var(--surface-0)', border: '1px solid var(--line)', padding: '24px',
+          width: '460px', borderRadius: '16px', direction: isAr ? 'rtl' : 'ltr',
+          display: 'flex', flexDirection: 'column', gap: '14px',
         }}
       >
-        <div style={{ color: '#c9a96e', fontSize: '1.1rem', fontWeight: 700, marginBottom: '16px' }}>
-          تحصيل الدفع
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <span style={{ color: '#aaa' }}>الإجمالي المطلوب</span>
-          <span style={{ fontWeight: 700, fontSize: '1.25rem' }}>{total.toFixed(2)} EGP</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <span style={{ fontSize: '1.05rem', fontWeight: 700 }}>{isAr ? 'تحصيل الدفع' : 'Take payment'}</span>
+          <span className="num" style={{ fontWeight: 800, fontSize: '1.7rem', color: 'var(--brand-text)' }}>{money(total)}</span>
         </div>
 
         {payments.length > 0 && (
-          <div style={{ marginBottom: '12px', padding: '8px', background: '#1a1a1a', borderRadius: '2px', fontSize: '0.75rem' }}>
+          <div style={{ padding: '10px 12px', background: 'var(--surface)', borderRadius: 'var(--radius-sm)', fontSize: '0.85rem' }}>
             {payments.map((p, idx) => (
-              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', color: '#4ade80' }}>
-                <span>{p.method}</span>
-                <span>{p.amount.toFixed(2)} EGP</span>
+              <div key={idx} className="num" style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ok)' }}>
+                <span>{methodLabel(p.method)}</span>
+                <span>{money(p.amount)}</span>
               </div>
             ))}
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#facc15', marginTop: '4px', borderTop: '1px solid #333', paddingTop: '4px' }}>
-              <span>المتبقي</span>
-              <span>{remaining.toFixed(2)} EGP</span>
+            <div className="num" style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--warn)', marginTop: '6px', borderTop: '1px solid var(--line)', paddingTop: '6px', fontWeight: 700 }}>
+              <span>{isAr ? 'المتبقي' : 'Remaining'}</span>
+              <span>{money(remaining)}</span>
             </div>
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px', marginBottom: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
           {METHODS.map((m) => (
             <button
               key={m.value}
               type="button"
+              className={method === m.value ? undefined : 'pos-chip'}
               onClick={() => setMethod(m.value)}
               style={{
-                padding: '8px',
-                background: method === m.value ? '#c9a96e' : '#2e2e2e',
-                color: method === m.value ? '#1a1a1a' : '#f5f5f5',
-                border: '1px solid #3a3a3a',
-                fontWeight: 600,
-                fontSize: '0.75rem',
+                height: '48px',
+                background: method === m.value ? 'var(--brand)' : undefined,
+                color: method === m.value ? 'var(--on-brand)' : undefined,
+                border: method === m.value ? '1px solid var(--brand)' : undefined,
+                fontWeight: 700,
+                fontSize: '0.85rem',
                 cursor: 'pointer',
-                borderRadius: '2px',
+                borderRadius: 'var(--radius-sm)',
               }}
             >
               {m.label}
@@ -166,81 +195,94 @@ function PaymentModal({
           ))}
         </div>
 
-        <label style={{ color: '#aaa', fontSize: '0.75rem', display: 'block', marginBottom: '4px' }}>
-          المبلغ المستلم
-        </label>
-        <input
-          type="number" value={amountInput} onChange={(e) => setAmountInput(e.target.value)}
-          autoFocus
-          style={{
-            width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
-            fontSize: '1.4rem', textAlign: 'center', padding: '8px', boxSizing: 'border-box',
-            borderRadius: '2px', outline: 'none',
-          }}
-        />
+        <div>
+          <label style={{ color: 'var(--muted)', fontSize: '0.82rem', display: 'block', marginBottom: '6px' }}>
+            {method === 'cash' ? (isAr ? 'المبلغ اللي استلمته' : 'Cash received') : (isAr ? 'المبلغ' : 'Amount')}
+          </label>
+          <input
+            type="number" inputMode="decimal" value={amountInput} onChange={(e) => setAmountInput(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            autoFocus
+            className="num"
+            style={{
+              width: '100%', height: '60px', background: 'var(--surface)', border: '2px solid var(--line)', color: 'var(--text)',
+              fontSize: '1.7rem', fontWeight: 700, textAlign: 'center', borderRadius: 'var(--radius)',
+            }}
+          />
+          {method === 'cash' && (
+            <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+              {quickCashAmounts(remaining || total).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="pos-chip num"
+                  onClick={() => setAmountInput(String(v))}
+                  style={{ flex: 1, height: '40px', borderRadius: 'var(--radius-sm)', fontWeight: 700 }}
+                >
+                  {v.toLocaleString('en-US')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {method !== 'cash' && (
           <input
             type="text"
             value={reference}
             onChange={(e) => setReference(e.target.value)}
-            placeholder="رقم المرجع (اختياري)"
+            placeholder={isAr ? 'رقم العملية / المرجع (اختياري)' : 'Transaction reference (optional)'}
             style={{
-              width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', color: '#f5f5f5',
-              fontSize: '0.8rem', padding: '8px', marginTop: '8px', boxSizing: 'border-box',
-              borderRadius: '2px', outline: 'none',
+              width: '100%', height: '44px', background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--text)',
+              fontSize: '0.9rem', padding: '0 12px', borderRadius: 'var(--radius-sm)',
             }}
           />
         )}
 
-        {totalWithCurrent >= total && (
+        {canComplete && (
           <div
+            className="num"
             style={{
-              marginTop: '10px', padding: '8px', background: '#1a2e1a',
-              border: '1px solid #2a5a2a', borderRadius: '2px', textAlign: 'center',
+              padding: '12px', background: 'var(--ok-bg)', borderRadius: 'var(--radius-sm)',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', color: 'var(--ok)',
             }}
           >
-            <span style={{ color: '#4ade80', fontSize: '1.1rem', fontWeight: 700 }}>
-              الباقي للعميل: {change.toFixed(2)} EGP
-            </span>
+            <span style={{ fontWeight: 600 }}>{isAr ? 'الباقي للعميل' : 'Change due'}</span>
+            <span style={{ fontSize: '1.4rem', fontWeight: 800 }}>{money(change)}</span>
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
           <button
             type="button"
+            className="pos-ghost"
             onClick={onClose}
-            style={{
-              flex: 1, padding: '10px', background: 'none', border: '1px solid #3a3a3a',
-              color: '#aaa', cursor: 'pointer', borderRadius: '2px', fontSize: '0.8rem',
-            }}
+            style={{ flex: 1, height: '52px', borderRadius: 'var(--radius)', fontSize: '0.9rem' }}
           >
-            إلغاء
+            {isAr ? 'رجوع' : 'Back'}
           </button>
-          {currentAmt > 0 && totalWithCurrent < total && (
+          {currentAmt > 0 && !canComplete && (
             <button
               type="button"
+              className="pos-ghost"
               onClick={addPartialPayment}
-              style={{
-                flex: 1, padding: '10px', background: '#2e2e2e', border: '1px solid #c9a96e',
-                color: '#c9a96e', cursor: 'pointer', borderRadius: '2px', fontSize: '0.8rem', fontWeight: 600,
-              }}
+              style={{ flex: 1.4, height: '52px', borderRadius: 'var(--radius)', fontSize: '0.9rem', color: 'var(--brand-text)', borderColor: 'var(--brand)', fontWeight: 700 }}
             >
-              + دفعة جزئية
+              {isAr ? '+ دفعة جزئية' : '+ Split payment'}
             </button>
           )}
           <button
             type="button"
-            disabled={totalWithCurrent < total}
+            disabled={!canComplete}
             onClick={handleComplete}
             style={{
-              flex: 2, padding: '10px', background: totalWithCurrent >= total ? '#c9a96e' : '#3a3a3a',
-              border: 'none', color: totalWithCurrent >= total ? '#1a1a1a' : '#666',
-              cursor: totalWithCurrent >= total ? 'pointer' : 'not-allowed', fontWeight: 700,
-              fontSize: '0.95rem', borderRadius: '2px',
+              flex: 2, height: '52px', background: canComplete ? 'var(--brand)' : 'var(--surface-2)',
+              border: 'none', color: canComplete ? 'var(--on-brand)' : 'var(--faint)',
+              cursor: canComplete ? 'pointer' : 'not-allowed', fontWeight: 800,
+              fontSize: '1.05rem', borderRadius: 'var(--radius)',
             }}
           >
-            ✓ تأكيد البيع
+            {isAr ? 'تأكيد البيع ↵' : 'Complete sale ↵'}
           </button>
         </div>
       </div>
@@ -260,6 +302,7 @@ export default function POSScreen() {
   const hasUnlimitedDiscount = cashier?.role === 'owner' || cashier?.role === 'admin'
     || cashier?.permissions?.pos_discount_unlimited === true;
   const [variants, setVariants] = useState<Variant[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -277,7 +320,7 @@ export default function POSScreen() {
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
   const [licenseInfo, setLicenseInfo] = useState<LicenseStatus>({ isValid: true, status: 'active' });
   const [brandSettings, setBrandSettings] = useState<BrandSettings>({
-    brand_name: 'SIMORA',
+    brand_name: BRAND_NAME,
     currency: 'EGP',
     receipt_header: 'أهلاً بكم',
     receipt_footer: 'شكراً لتسوقكم معنا',
@@ -292,7 +335,9 @@ export default function POSScreen() {
     const vars = await db.catalog_variants.toArray();
     const meta = await db.metadata.get('brand_settings');
     if (meta?.value) {
-      setBrandSettings(meta.value as BrandSettings);
+      const bs = meta.value as BrandSettings;
+      setBrandSettings(bs);
+      applyTheme(bs.theme ?? {});
     }
 
     // Seed starter offline demo items ONLY when Supabase is not configured and catalog is empty
@@ -312,6 +357,7 @@ export default function POSScreen() {
       await db.catalog_products.bulkPut(seedProds);
       await db.catalog_variants.bulkPut(seedVars);
       setVariants(seedVars);
+      setProducts(seedProds);
       setPriceMap({
         '00000000-0000-0000-0000-000000000101': 299,
         '00000000-0000-0000-0000-000000000102': 599,
@@ -329,10 +375,11 @@ export default function POSScreen() {
     const cMap: Record<string, string> = {};
     for (const p of prods) {
       pMap[p.id] = p.sale_price ?? p.price;
-      cMap[p.id] = p.category_name || 'عام';
+      cMap[p.id] = p.category_name || FALLBACK_CATEGORY;
     }
     setPriceMap(pMap);
     setCategoryMap(cMap);
+    setProducts(prods);
     setVariants(vars);
   }, []);
 
@@ -352,12 +399,11 @@ export default function POSScreen() {
       await syncCatalog(forceFull);
       await loadCatalogFromDexie();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'فشل تحميل المنتجات';
-      setCatalogError(
-        msg === 'AUTH_REQUIRED' || msg.includes('forbidden') || msg.includes('permission denied')
-          ? 'اضغط على زر "🔑 تسجيل دخول المزامنة" في الأعلى وسجّل ببريد وكلمة مرور الأدمن لتحميل منتجات المخزون الحقيقية.'
-          : msg
-      );
+      const msg = err instanceof Error ? err.message : String(err);
+      // Connectivity failures are already shown once in the header status; don't repeat them here.
+      if (!/failed to fetch|networkerror|network request failed|load failed/i.test(msg)) {
+        setCatalogError(msg);
+      }
     } finally {
       setCatalogLoading(false);
     }
@@ -413,19 +459,12 @@ export default function POSScreen() {
 
   const categories = Array.from(new Set(Object.values(categoryMap).filter(Boolean)));
 
-  const filtered = variants.filter((v) => {
-    const cat = categoryMap[v.product_id] || 'عام';
-    if (selectedCategory !== 'ALL' && cat !== selectedCategory) return false;
-    if (!debouncedSearch) return true;
-    const q = debouncedSearch.toLowerCase();
-    return (
-      v.sku.toLowerCase().includes(q) ||
-      v.name_snapshot.toLowerCase().includes(q) ||
-      (v.barcode ?? '').toLowerCase().includes(q)
-    );
-  });
-
-  const visibleVariants = filtered.slice(0, 120);
+  const groups = groupVariants(variants, products, lang);
+  const visibleGroups = filterGroups(groups, selectedCategory, debouncedSearch).slice(0, 120);
+  const currency = brandSettings.currency || 'EGP';
+  const money = (n: number) => formatMoney(n, lang, currency);
+  const canPay = items.length > 0 && licenseInfo.isValid;
+  const itemCount = items.reduce((n, it) => n + it.qty, 0);
 
   const totals = computedTotals();
 
@@ -460,7 +499,7 @@ export default function POSScreen() {
     await loadCatalogFromDexie();
     setLastReceipt(receiptData);
     setActiveReceipt(receiptData);
-    setLastSaleMsg(`✓ فاتورة ${receiptNo} — ${totals.total.toFixed(2)} EGP`);
+    setLastSaleMsg(`✓ ${isAr ? 'فاتورة' : 'Receipt'} ${receiptNo} — ${money(totals.total)}`);
     clearCart();
     setShowPayment(false);
     setTimeout(() => setLastSaleMsg(null), 3500);
@@ -471,257 +510,206 @@ export default function POSScreen() {
     }
   }
 
-  // Left pane: product search + dropdowns + grid
+  const kbd: React.CSSProperties = {
+    fontSize: '0.72rem', fontFamily: 'Consolas, monospace', padding: '1px 6px',
+    borderRadius: '5px', border: '1px solid currentColor', opacity: 0.6,
+  };
+
+  // Left pane: always-ready search/scan, category tabs, one card per product with size chips
   const leftPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '10px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '12px', direction: isAr ? 'rtl' : 'ltr' }}>
       {catalogError && (
         <div
+          title={catalogError}
           style={{
-            padding: '8px 12px', fontSize: '0.78rem', borderRadius: '2px',
-            background: '#451a03', color: '#fde68a', border: '1px solid #92400e',
-            direction: 'rtl',
+            padding: '10px 14px', fontSize: '0.85rem', borderRadius: 'var(--radius-sm)',
+            background: 'var(--warn-bg)', color: 'var(--warn)', border: '1px solid rgba(251,191,36,0.35)',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px',
           }}
         >
-          ⚠ {catalogError}
+          <span>⚠ {friendlySyncError(catalogError, lang)}</span>
+          <button type="button" onClick={() => setCatalogError(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}>✕</button>
         </div>
       )}
-      <div style={{ display: 'flex', gap: '8px', direction: isAr ? 'rtl' : 'ltr', flexWrap: 'wrap' }}>
-        <input
-          ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder={isAr ? 'ابحث بالاسم أو SKU أو الباركود...' : 'Search by name, SKU or barcode...'}
-          style={{
-            background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
-            padding: '9px 12px', fontSize: '0.85rem', borderRadius: '2px', outline: 'none',
-            direction: isAr ? 'rtl' : 'ltr', flex: '2 1 180px', boxSizing: 'border-box',
-          }}
-        />
-        <select
-          value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
-          style={{
-            background: '#2e2e2e', border: '1px solid #3a3a3a', color: '#f5f5f5',
-            padding: '9px 10px', fontSize: '0.82rem', borderRadius: '2px', outline: 'none',
-            flex: '1 1 120px',
-          }}
-        >
-          <option value="ALL">{isAr ? `كل الفئات (${variants.length})` : `All Categories (${variants.length})`}</option>
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>{cat}</option>
-          ))}
-        </select>
-        <select
-          value=""
-          onChange={(e) => {
-            const v = variants.find((item) => item.id === e.target.value);
-            if (v) {
-              addItem(v, 1, priceMap[v.product_id] ?? 0);
-            }
-          }}
-          style={{
-            background: '#2e2e2e', border: '1px solid #c9a96e', color: '#c9a96e',
-            padding: '9px 10px', fontSize: '0.82rem', borderRadius: '2px', outline: 'none',
-            flex: '1 1 160px', fontWeight: 600,
-          }}
-        >
-          <option value="">{isAr ? '+ اختر منتج من المخزون...' : '+ Quick select product...'}</option>
-          {variants.map((v) => {
-            const p = priceMap[v.product_id] ?? 0;
-            const label = [v.name_snapshot, v.size, v.color, `${p} EGP`, `(${v.stock})`].filter(Boolean).join(' · ');
-            return (
-              <option key={v.id} value={v.id} style={{ color: '#f5f5f5', background: '#242424' }}>
-                {label}
-              </option>
-            );
-          })}
-        </select>
+      <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ position: 'relative', flex: 1 }}>
+          <input
+            ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder={isAr ? 'امسح الباركود أو اكتب اسم المنتج / SKU' : 'Scan a barcode or type product name / SKU'}
+            style={{
+              width: '100%', height: '52px', background: 'var(--surface)', border: '2px solid var(--line)',
+              color: 'var(--text)', padding: '0 16px', paddingInlineEnd: '56px', fontSize: '1rem',
+              borderRadius: 'var(--radius)', direction: isAr ? 'rtl' : 'ltr',
+            }}
+          />
+          <span style={{ ...kbd, position: 'absolute', insetInlineEnd: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }}>F2</span>
+        </div>
         {isSupabaseConfigured && (
           <button
             type="button"
+            className="pos-ghost"
             onClick={() => refreshCatalogFromServer(true)}
             disabled={catalogLoading}
-            style={{
-              background: '#242424', border: '1px solid #3a3a3a', color: '#c9a96e',
-              padding: '9px 12px', fontSize: '0.8rem', borderRadius: '2px', cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
+            title={isAr ? 'تحديث المنتجات والمخزون من السيرفر' : 'Refresh products and stock from server'}
+            style={{ height: '52px', padding: '0 16px', borderRadius: 'var(--radius)', fontSize: '0.9rem', whiteSpace: 'nowrap' }}
           >
-            {catalogLoading ? (isAr ? 'جاري التحديث...' : 'Refreshing...') : (isAr ? '↻ تحديث المخزون' : '↻ Refresh Stock')}
+            {catalogLoading ? (isAr ? 'جاري التحديث...' : 'Refreshing...') : (isAr ? '↻ تحديث المخزون' : '↻ Refresh stock')}
           </button>
         )}
       </div>
       {scanMsg && (
         <div
           style={{
-            padding: '8px 12px', fontSize: '0.8rem', borderRadius: '2px',
-            background: scanMsg.ok ? '#1a2e1a' : '#2e1a1a',
-            color: scanMsg.ok ? '#4ade80' : '#f87171',
-            border: `1px solid ${scanMsg.ok ? '#2a5a2a' : '#5a2a2a'}`,
+            padding: '10px 14px', fontSize: '0.9rem', borderRadius: 'var(--radius-sm)', fontWeight: 600,
+            background: scanMsg.ok ? 'var(--ok-bg)' : 'var(--bad-bg)',
+            color: scanMsg.ok ? 'var(--ok)' : 'var(--bad)',
           }}
         >
           {scanMsg.text}
         </div>
       )}
-      <div
-        style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '8px',
-          overflowY: 'auto', flex: 1,
-        }}
-      >
-        {visibleVariants.map((v) => {
-          const price = priceMap[v.product_id] ?? 0;
-          const lowOrNeg = v.stock <= 0;
-          return (
-            <button
-              key={v.id}
-              onClick={() => addItem(v, 1, price)}
-              style={{
-                background: '#2e2e2e',
-                border: lowOrNeg ? '1px solid #7f1d1d' : '1px solid #3a3a3a',
-                borderRadius: '2px',
-                padding: '10px 8px',
-                cursor: 'pointer',
-                textAlign: 'right',
-                direction: 'rtl',
-                transition: 'background 0.1s',
-              }}
-            >
-              <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#f5f5f5', marginBottom: '4px' }}>
-                {v.name_snapshot}
-              </div>
-              <div style={{ fontSize: '0.7rem', color: '#888', marginBottom: '4px' }}>
-                {v.size && `${v.size}`} {v.color && `· ${v.color}`}
-              </div>
-              <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '0.95rem' }}>
-                {price.toFixed(0)} EGP
-              </div>
-              <div style={{ fontSize: '0.65rem', color: lowOrNeg ? '#f87171' : '#888', marginTop: '4px' }}>
-                {lowOrNeg
-                  ? isAr
-                    ? `رصيد سالب/صفر (${v.stock})`
-                    : `Out/Neg (${v.stock})`
-                  : isAr
-                  ? `${v.stock} متاح`
-                  : `${v.stock} in stock`}
-              </div>
-            </button>
-          );
-        })}
-        {filtered.length === 0 && (
-          <div style={{ gridColumn: '1/-1', textAlign: 'center', color: '#555', padding: '40px 0', fontSize: '0.85rem' }}>
-            {isAr ? 'لا توجد نتائج' : 'No products found'}
-          </div>
-        )}
+      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px', flexShrink: 0 }}>
+        {['ALL', ...categories].map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className="pos-tab"
+            aria-pressed={selectedCategory === cat}
+            onClick={() => setSelectedCategory(cat)}
+            style={{ height: '40px', padding: '0 18px', borderRadius: '999px', fontSize: '0.92rem', whiteSpace: 'nowrap' }}
+          >
+            {cat === 'ALL' ? (isAr ? 'الكل' : 'All') : cat}
+          </button>
+        ))}
+      </div>
+      <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+        <ProductGrid
+          groups={visibleGroups}
+          lang={lang}
+          currency={currency}
+          onAdd={(v, price) => addItem(v, 1, priceMap[v.product_id] ?? price)}
+        />
       </div>
     </div>
   );
 
-  // Right pane: cart
+  const secondaryBtn: React.CSSProperties = {
+    height: '42px', borderRadius: 'var(--radius-sm)', fontSize: '0.85rem', flex: 1, whiteSpace: 'nowrap',
+  };
+
+  // Right pane: the current invoice, totals and one obvious pay action
   const rightPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '8px', direction: isAr ? 'rtl' : 'ltr' }}>
-      <div style={{ color: '#c9a96e', fontWeight: 700, fontSize: '0.875rem', borderBottom: '1px solid #3a3a3a', paddingBottom: '8px' }}>
-        {isAr ? `السلة (${items.length} صنف)` : `Cart (${items.length} items)`}
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '10px', direction: isAr ? 'rtl' : 'ltr' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid var(--line)' }}>
+        <span style={{ fontWeight: 800, fontSize: '1.05rem' }}>
+          {isAr ? 'الفاتورة' : 'Invoice'}
+          <span className="num" style={{ color: 'var(--muted)', fontWeight: 500, fontSize: '0.9rem', marginInlineStart: '8px' }}>
+            {isAr ? `${itemCount} قطعة` : `${itemCount} pcs`}
+          </span>
+        </span>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={clearCart}
+            style={{ background: 'none', border: 'none', color: 'var(--bad)', cursor: 'pointer', fontSize: '0.82rem' }}
+          >
+            {isAr ? 'مسح الفاتورة' : 'Clear'}
+          </button>
+        )}
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 }}>
         {items.length === 0 ? (
-          <div style={{ color: '#555', textAlign: 'center', padding: '40px 0', fontSize: '0.8rem' }}>
-            {isAr ? 'السلة فارغة' : 'Cart is empty'}
+          <div style={{ color: 'var(--faint)', textAlign: 'center', margin: 'auto 0', fontSize: '0.92rem', lineHeight: 1.8 }}>
+            {isAr ? 'امسح باركود أو اختار مقاس من المنتجات' : 'Scan a barcode or tap a size to start'}
           </div>
         ) : (
           items.map((item) => (
             <div
               key={item.variant.id}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '8px',
-                padding: '8px 0', borderBottom: '1px solid #2a2a2a',
-              }}
+              style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'center' }}
             >
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>{item.variant.name_snapshot}</div>
-                <div style={{ fontSize: '0.65rem', color: '#888' }}>{item.variant.sku}</div>
-                <div style={{ fontSize: '0.75rem', color: '#c9a96e' }}>
-                  {item.unit_price.toFixed(0)} × {item.qty} = {(item.unit_price * item.qty).toFixed(0)} EGP
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {item.variant.name_snapshot}
+                </div>
+                <div className="num" style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '2px' }}>
+                  {[item.variant.size, item.variant.color].filter(Boolean).join(' · ') || item.variant.sku}
+                  {item.qty > 1 && ` · ${item.unit_price.toLocaleString('en-US')} × ${item.qty}`}
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <button onClick={() => updateQty(item.variant.id, item.qty - 1)}
-                  style={{ width: '28px', height: '28px', background: '#3a3a3a', border: 'none', color: '#f5f5f5', cursor: 'pointer', fontSize: '1rem', borderRadius: '2px' }}>
-                  −
-                </button>
-                <span style={{ minWidth: '24px', textAlign: 'center', fontSize: '0.875rem' }}>{item.qty}</span>
-                <button onClick={() => updateQty(item.variant.id, item.qty + 1)}
-                  style={{ width: '28px', height: '28px', background: '#3a3a3a', border: 'none', color: '#f5f5f5', cursor: 'pointer', fontSize: '1rem', borderRadius: '2px' }}>
-                  +
-                </button>
-                <button
-                  onClick={() => {
-                    setUndoItem({ variant: item.variant, qty: item.qty, price: item.unit_price });
-                    removeItem(item.variant.id);
-                    setTimeout(() => setUndoItem(null), 5000);
-                  }}
-                  style={{ width: '28px', height: '28px', background: 'none', border: '1px solid #5a2a2a', color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px' }}
-                >
-                  ×
-                </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button onClick={() => updateQty(item.variant.id, item.qty - 1)} className="pos-chip"
+                  style={{ width: '30px', height: '30px', borderRadius: 'var(--radius-sm)', fontSize: '1rem' }}>−</button>
+                <span className="num" style={{ minWidth: '22px', textAlign: 'center', fontWeight: 700 }}>{item.qty}</span>
+                <button onClick={() => updateQty(item.variant.id, item.qty + 1)} className="pos-chip"
+                  style={{ width: '30px', height: '30px', borderRadius: 'var(--radius-sm)', fontSize: '1rem' }}>+</button>
               </div>
+              <div className="num" style={{ minWidth: '74px', textAlign: 'end', fontWeight: 700, color: 'var(--brand-text)' }}>
+                {(item.unit_price * item.qty).toLocaleString('en-US')}
+              </div>
+              <button
+                onClick={() => {
+                  setUndoItem({ variant: item.variant, qty: item.qty, price: item.unit_price });
+                  removeItem(item.variant.id);
+                  setTimeout(() => setUndoItem(null), 5000);
+                }}
+                title={isAr ? 'حذف' : 'Remove'}
+                style={{ width: '28px', height: '28px', background: 'none', border: 'none', color: 'var(--faint)', cursor: 'pointer', fontSize: '1rem' }}
+              >
+                ✕
+              </button>
             </div>
           ))
         )}
       </div>
 
-      {/* Undo Remove Toast */}
       {undoItem && (
-        <div style={{ padding: '8px 10px', background: '#1e293b', border: '1px solid #1677FF', color: '#e2e8f0', fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '2px' }}>
-          <span>{isAr ? `تم حذف ${undoItem.variant.name_snapshot}` : `Removed ${undoItem.variant.name_snapshot}`}</span>
+        <div style={{ padding: '8px 12px', background: 'var(--surface-2)', border: '1px solid var(--accent)', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: 'var(--radius-sm)' }}>
+          <span>{isAr ? `اتشال ${undoItem.variant.name_snapshot}` : `Removed ${undoItem.variant.name_snapshot}`}</span>
           <button
             type="button"
             onClick={() => {
               addItem(undoItem.variant, undoItem.qty, undoItem.price);
               setUndoItem(null);
             }}
-            style={{ background: '#1677FF', border: 'none', color: '#fff', padding: '3px 8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', borderRadius: '2px' }}
+            style={{ background: 'var(--accent)', border: 'none', color: '#fff', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', borderRadius: '6px' }}
           >
-            {isAr ? 'تراجع Undo' : 'Undo'}
+            {isAr ? 'تراجع' : 'Undo'}
           </button>
         </div>
       )}
 
-      {/* Keyboard Shortcuts Guide */}
-      <div style={{ fontSize: '0.66rem', color: '#666', textAlign: 'center', borderTop: '1px solid #262626', paddingTop: '6px' }}>
-        {isAr ? 'اختصارات: F2 بحث · F4 دفع · F8 خصم' : 'Shortcuts: F2 Scan · F4 Pay · F8 Discount'}
-      </div>
-
       {/* Totals */}
-      <div style={{ borderTop: '1px solid #3a3a3a', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#aaa' }}>
-          <span>{isAr ? 'الإجمالي الجزئي' : 'Subtotal'}</span>
-          <span>{totals.subtotal.toFixed(2)} EGP</span>
+      <div style={{ borderTop: '1px solid var(--line)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div className="num" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', color: 'var(--muted)' }}>
+          <span>{isAr ? 'الإجمالي قبل الخصم' : 'Subtotal'}</span>
+          <span>{money(totals.subtotal)}</span>
         </div>
         {totals.discount_total > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#f87171' }}>
+          <div className="num" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', color: 'var(--bad)' }}>
             <span>{isAr ? 'خصم' : 'Discount'}</span>
-            <span>−{totals.discount_total.toFixed(2)} EGP</span>
+            <span>−{money(totals.discount_total)}</span>
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1.1rem', color: '#f5f5f5' }}>
-          <span>{isAr ? 'الإجمالي' : 'Total'}</span>
-          <span>{totals.total.toFixed(2)} EGP</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '2px' }}>
+          <span style={{ fontWeight: 700, fontSize: '1rem' }}>{isAr ? 'المطلوب' : 'Total due'}</span>
+          <span className="num" style={{ fontWeight: 800, fontSize: '1.9rem' }}>{money(totals.total)}</span>
         </div>
       </div>
 
-      {/* Success message */}
       {lastSaleMsg && (
-        <div style={{ padding: '10px', background: '#1a2e1a', border: '1px solid #2a5a2a', color: '#4ade80', fontSize: '0.85rem', textAlign: 'center', borderRadius: '2px' }}>
+        <div style={{ padding: '10px', background: 'var(--ok-bg)', color: 'var(--ok)', fontSize: '0.92rem', fontWeight: 600, textAlign: 'center', borderRadius: 'var(--radius-sm)' }}>
           {lastSaleMsg}
         </div>
       )}
 
       {/* License Suspension or Offline Grace Alert */}
       {!licenseInfo.isValid && (
-        <div style={{ padding: '12px', background: '#3b1c1c', border: '1px solid #7f2323', color: '#fca5a5', fontSize: '0.8rem', textAlign: 'center', borderRadius: '2px', lineHeight: 1.5 }}>
-          ⚠️ <strong>{isAr ? 'تنبيه النظام (وضع القراءة فقط):' : 'System Alert (Read-Only Mode):'}</strong>
+        <div style={{ padding: '12px', background: 'var(--bad-bg)', border: '1px solid var(--bad-line)', color: 'var(--bad)', fontSize: '0.85rem', textAlign: 'center', borderRadius: 'var(--radius-sm)', lineHeight: 1.6 }}>
+          <strong>{isAr ? 'البيع متوقف على الجهاز ده' : 'Selling is paused on this device'}</strong>
           <br />
-          {licenseInfo.reason || (isAr ? 'الاشتراك غير سارٍ. تم تعطيل عمليات البيع.' : 'Subscription inactive. Sales disabled.')}
+          {licenseInfo.reason || (isAr ? 'الاشتراك غير سارٍ. كلّم صاحب الفرع.' : 'Subscription inactive. Contact the branch owner.')}
           {licenseInfo.code && ACTIVATION_FIXABLE_REASONS.includes(licenseInfo.code) && (
             <div style={{ marginTop: '8px' }}>
               <button
@@ -730,105 +718,75 @@ export default function POSScreen() {
                   localStorage.setItem(FORCE_ACTIVATION_KEY, '1');
                   window.location.reload();
                 }}
-                style={{ padding: '6px 14px', background: '#D4AF37', border: 'none', color: '#0A0A0A', fontWeight: 700, cursor: 'pointer', borderRadius: '2px' }}
+                style={{ padding: '8px 16px', background: 'var(--brand)', border: 'none', color: 'var(--on-brand)', fontWeight: 700, cursor: 'pointer', borderRadius: 'var(--radius-sm)' }}
               >
-                {isAr ? '🔑 تفعيل الجهاز بكود ترخيص' : '🔑 Activate device with license code'}
+                {isAr ? 'تفعيل الجهاز بكود ترخيص' : 'Activate with a license code'}
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* Action buttons */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={() => setShowPayment(true)}
-            disabled={items.length === 0 || !licenseInfo.isValid}
-            style={{
-              flex: 2, padding: '14px', background: (items.length > 0 && licenseInfo.isValid) ? '#c9a96e' : '#3a3a3a',
-              border: 'none', color: (items.length > 0 && licenseInfo.isValid) ? '#1a1a1a' : '#666',
-              cursor: (items.length > 0 && licenseInfo.isValid) ? 'pointer' : 'not-allowed',
-              fontWeight: 700, fontSize: '1rem', borderRadius: '2px', letterSpacing: '0.05em',
-            }}
-          >
-            {!licenseInfo.isValid ? (isAr ? '⛔ البيع موقوف' : '⛔ Sales Suspended') : (isAr ? '✓ تحصيل الدفع' : '✓ Collect Payment')}
+      {/* Primary action */}
+      <button
+        onClick={() => setShowPayment(true)}
+        disabled={!canPay}
+        style={{
+          height: '64px', borderRadius: '14px', border: 'none',
+          background: canPay ? 'var(--brand)' : 'var(--surface-2)',
+          color: canPay ? 'var(--on-brand)' : 'var(--faint)',
+          cursor: canPay ? 'pointer' : 'not-allowed',
+          fontWeight: 800, fontSize: '1.25rem',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px',
+        }}
+      >
+        <span className="num">
+          {!licenseInfo.isValid
+            ? (isAr ? 'البيع موقوف' : 'Sales paused')
+            : items.length === 0
+            ? (isAr ? 'الفاتورة فاضية' : 'Invoice is empty')
+            : (isAr ? `ادفع ${money(totals.total)}` : `Pay ${money(totals.total)}`)}
+        </span>
+        {canPay && <span style={kbd}>F4</span>}
+      </button>
+
+      {/* Secondary actions */}
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <button
+          className="pos-ghost"
+          onClick={() => setShowDiscountModal(true)}
+          disabled={items.length === 0 || !canDiscount}
+          style={{ ...secondaryBtn, opacity: items.length === 0 || !canDiscount ? 0.45 : 1 }}
+        >
+          {isAr ? 'خصم' : 'Discount'} <span style={kbd}>F8</span>
+        </button>
+        {canReturn && (
+          <button className="pos-ghost" onClick={() => setShowReturnModal(true)} style={secondaryBtn}>
+            {isAr ? 'مرتجع' : 'Return'}
           </button>
-          <button
-            onClick={() => setShowDiscountModal(true)}
-            disabled={items.length === 0 || !canDiscount}
-            style={{
-              flex: 1, padding: '14px 8px', background: '#2e2e2e',
-              border: '1px solid #c9a96e', color: (items.length > 0 && canDiscount) ? '#c9a96e' : '#666',
-              cursor: (items.length > 0 && canDiscount) ? 'pointer' : 'not-allowed',
-              fontWeight: 700, fontSize: '0.85rem', borderRadius: '2px',
-            }}
-          >
-            {isAr ? '٪ خصم' : '% Discount'}
+        )}
+        {lastReceipt && (
+          <button className="pos-ghost" onClick={() => setActiveReceipt({ ...lastReceipt, isCopy: true })} style={secondaryBtn}>
+            {isAr ? 'نسخة الفاتورة' : 'Reprint'}
           </button>
-        </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={clearCart}
-            style={{
-              flex: 1, padding: '8px', background: 'none', border: '1px solid #5a2a2a',
-              color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
-            }}
-          >
-            {isAr ? 'مسح السلة' : 'Clear Cart'}
-          </button>
-          {canReturn && (
-          <button
-            onClick={() => setShowReturnModal(true)}
-            style={{
-              flex: 1, padding: '8px', background: 'none', border: '1px solid #3a6a8a',
-              color: '#60a5fa', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
-            }}
-          >
-            {isAr ? '↺ مرتجع' : '↺ Return'}
-          </button>
-          )}
-          {lastReceipt && (
-            <button
-              onClick={() => setActiveReceipt({ ...lastReceipt, isCopy: true })}
-              style={{
-                flex: 1, padding: '8px', background: 'none', border: '1px solid #c9a96e',
-                color: '#c9a96e', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
-              }}
-            >
-              {isAr ? '🖨 نسخة' : '🖨 Reprint'}
-            </button>
-          )}
-          <button
-            onClick={() => setShowShiftClose(true)}
-            style={{
-              flex: 1, padding: '8px', background: 'none', border: '1px solid #3a3a3a',
-              color: '#888', cursor: 'pointer', fontSize: '0.75rem', borderRadius: '2px',
-            }}
-          >
-            {isAr ? 'إغلاق وردية' : 'Close Shift'}
-          </button>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
-          <button
-            onClick={clearSession}
-            style={{
-              padding: '6px', background: 'none', border: 'none',
-              color: '#777', cursor: 'pointer', fontSize: '0.68rem',
-            }}
-          >
-            {isAr ? 'قفل الشاشة (PIN)' : 'Lock Screen (PIN)'}
-          </button>
-          <button
-            onClick={signOutAccount}
-            style={{
-              padding: '6px', background: 'none', border: 'none',
-              color: '#f87171', cursor: 'pointer', fontSize: '0.68rem', textDecoration: 'underline',
-            }}
-          >
-            {isAr ? 'تسجيل خروج / تبديل الحساب' : 'Sign Out / Switch Account'}
-          </button>
-        </div>
+        )}
+        <button className="pos-ghost" onClick={() => setShowShiftClose(true)} style={secondaryBtn}>
+          {isAr ? 'قفل الوردية' : 'Close shift'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <button
+          onClick={clearSession}
+          style={{ padding: '4px', background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.8rem' }}
+        >
+          {isAr ? '🔒 قفل الشاشة' : '🔒 Lock screen'}
+        </button>
+        <button
+          onClick={signOutAccount}
+          style={{ padding: '4px', background: 'none', border: 'none', color: 'var(--faint)', cursor: 'pointer', fontSize: '0.8rem' }}
+        >
+          {isAr ? 'تبديل الحساب' : 'Switch account'}
+        </button>
       </div>
     </div>
   );
@@ -839,6 +797,8 @@ export default function POSScreen() {
       {showPayment && (
         <PaymentModal
           total={totals.total}
+          lang={lang}
+          currency={currency}
           onConfirm={handleConfirmSale}
           onClose={() => setShowPayment(false)}
         />

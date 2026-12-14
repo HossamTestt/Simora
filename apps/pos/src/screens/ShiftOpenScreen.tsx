@@ -43,26 +43,26 @@ export default function ShiftOpenScreen() {
 
   const s: React.CSSProperties = {
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-    minHeight: '100vh', background: '#1a1a1a', color: '#f5f5f5',
+    minHeight: '100vh', background: 'var(--surface)', color: 'var(--text)',
     fontFamily: 'system-ui, -apple-system, sans-serif', direction: isAr ? 'rtl' : 'ltr',
     position: 'relative',
   };
 
   const card: React.CSSProperties = {
-    background: '#242424', border: '1px solid #3a3a3a', borderRadius: '4px',
+    background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--radius)',
     padding: '40px 32px', width: '360px', maxWidth: '92vw',
   };
 
   const inputStyle: React.CSSProperties = {
-    width: '100%', background: '#1a1a1a', border: '1px solid #3a3a3a', borderRadius: '2px',
-    color: '#f5f5f5', fontSize: '1.5rem', textAlign: 'center', padding: '12px',
+    width: '100%', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)',
+    color: 'var(--text)', fontSize: '1.5rem', textAlign: 'center', padding: '12px',
     outline: 'none', boxSizing: 'border-box',
   };
 
   const btnStyle: React.CSSProperties = {
-    width: '100%', padding: '14px', background: '#c9a96e', color: '#1a1a1a',
+    width: '100%', padding: '14px', background: 'var(--brand)', color: 'var(--on-brand)',
     border: 'none', cursor: 'pointer', fontSize: '1rem', fontWeight: 700,
-    letterSpacing: '0.1em', marginTop: '16px', borderRadius: '2px',
+    letterSpacing: '0.1em', marginTop: '16px', borderRadius: 'var(--radius-sm)',
   };
 
   return (
@@ -75,13 +75,13 @@ export default function ShiftOpenScreen() {
           top: '16px',
           right: isAr ? undefined : '16px',
           left: isAr ? '16px' : undefined,
-          background: '#242424',
-          border: '1px solid #3a3a3a',
-          color: '#c9a96e',
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
+          color: 'var(--brand-text)',
           padding: '6px 12px',
           fontSize: '0.8rem',
           fontWeight: 700,
-          borderRadius: '4px',
+          borderRadius: 'var(--radius)',
           cursor: 'pointer',
         }}
       >
@@ -89,15 +89,15 @@ export default function ShiftOpenScreen() {
       </button>
 
       <div style={card}>
-        <div style={{ color: '#c9a96e', fontSize: '1.25rem', fontWeight: 700, marginBottom: '4px' }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.25rem', fontWeight: 700, marginBottom: '4px' }}>
           {t.shiftOpenTitle}
         </div>
-        <div style={{ color: '#888', fontSize: '0.8rem', marginBottom: '24px' }}>
+        <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginBottom: '24px' }}>
           {cashier?.full_name} · {new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')}
         </div>
 
         <form onSubmit={handleOpen}>
-          <label style={{ display: 'block', color: '#aaa', fontSize: '0.75rem', marginBottom: '8px' }}>
+          <label style={{ display: 'block', color: 'var(--muted)', fontSize: '0.75rem', marginBottom: '8px' }}>
             {t.openingCashLabel}
           </label>
           <input
@@ -107,7 +107,7 @@ export default function ShiftOpenScreen() {
           />
 
           {error && (
-            <div style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '8px' }}>{error}</div>
+            <div style={{ color: 'var(--bad)', fontSize: '0.75rem', marginTop: '8px' }}>{error}</div>
           )}
 
           <button type="submit" disabled={loading} style={{ ...btnStyle, opacity: loading ? 0.6 : 1 }}>
@@ -117,13 +117,13 @@ export default function ShiftOpenScreen() {
 
         <button
           onClick={clearSession}
-          style={{ marginTop: '16px', background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '0.75rem', width: '100%' }}
+          style={{ marginTop: '16px', background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.75rem', width: '100%' }}
         >
           {t.lockPosBtn}
         </button>
         <button
           onClick={signOutAccount}
-          style={{ marginTop: '8px', background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.72rem', width: '100%', textDecoration: 'underline' }}
+          style={{ marginTop: '8px', background: 'none', border: 'none', color: 'var(--bad)', cursor: 'pointer', fontSize: '0.72rem', width: '100%', textDecoration: 'underline' }}
         >
           {t.switchAccount}
         </button>

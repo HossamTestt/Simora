@@ -1,0 +1,98 @@
+/* Simora POS design tokens. Brand colours are set at runtime by lib/theme.ts (per tenant). */
+:root {
+  --brand: #D4AF37;
+  --brand-light: #F2D675;
+  --brand-soft: rgba(212, 175, 55, 0.14);
+  --on-brand: #0A0A0A;
+  --accent: #1677FF;
+
+  --bg: #0A0A0A;
+  --surface-0: #121212;
+  --surface: #1A1A1A;
+  --surface-2: #222222;
+  --surface-3: #2C2C2C;
+  --line: #2E2E2E;
+  --text: #F5F5F5;
+  --muted: #A3A3A3;
+  --faint: #6B6B6B;
+
+  --brand-text: #D4AF37;
+
+  --ok: #4ade80;
+  --ok-bg: #0f2a1a;
+  --ok-line: #2a5a2a;
+  --warn: #fbbf24;
+  --warn-bg: #2b1f0d;
+  --warn-line: #92400e;
+  --bad: #f87171;
+  --bad-bg: #2b0d0d;
+  --bad-line: #7f2323;
+  --info: #60a5fa;
+  --info-bg: #0d1b2b;
+  color-scheme: dark;
+
+  --radius: 10px;
+  --radius-sm: 8px;
+  --font: 'Cairo', 'Segoe UI', Tahoma, system-ui, -apple-system, sans-serif;
+}
+
+/* Light mode: neutrals and status colours only; brand colours stay per tenant. */
+:root[data-theme='light'] {
+  --bg: #F4F3EF;
+  --surface-0: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-2: #F1EFEA;
+  --surface-3: #E4E1DA;
+  --line: #E2DFD8;
+  --text: #141414;
+  --muted: #5C5C5C;
+  --faint: #8F8F8F;
+
+  --ok: #15803d;
+  --ok-bg: #dcfce7;
+  --ok-line: #86efac;
+  --warn: #b45309;
+  --warn-bg: #fef3c7;
+  --warn-line: #fcd34d;
+  --bad: #dc2626;
+  --bad-bg: #fee2e2;
+  --bad-line: #fca5a5;
+  --info: #1d4ed8;
+  --info-bg: #dbeafe;
+  color-scheme: light;
+}
+:root[data-theme='light'] .pos-card { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; }
+html { background: var(--bg); }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; }
+button { transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.06s; }
+button:not(:disabled):active { transform: scale(0.98); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand) !important; }
+button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Product grid */
+.pos-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.pos-card:hover { border-color: var(--faint); }
+.pos-chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--text); cursor: pointer; }
+.pos-chip:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.pos-tab { border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
+.pos-tab:hover { color: var(--text); }
+.pos-tab[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 700; }
+.pos-ghost { background: var(--surface); border: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+.pos-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--faint); }
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

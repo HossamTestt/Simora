@@ -114,18 +114,18 @@ export default function DiscountOverrideModal({
       <form
         onSubmit={handleSubmit}
         style={{
-          background: '#242424',
-          border: '1px solid #3a3a3a',
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
           padding: '24px',
           width: '380px',
-          borderRadius: '4px',
+          borderRadius: 'var(--radius)',
           direction: 'rtl',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
         }}
       >
-        <div style={{ color: '#c9a96e', fontSize: '1.05rem', fontWeight: 700 }}>
+        <div style={{ color: 'var(--brand-text)', fontSize: '1.05rem', fontWeight: 700 }}>
           تطبيق خصم على الفاتورة
         </div>
 
@@ -136,9 +136,9 @@ export default function DiscountOverrideModal({
             style={{
               flex: 1,
               padding: '8px',
-              background: mode === 'percent' ? '#c9a96e' : '#2e2e2e',
-              color: mode === 'percent' ? '#1a1a1a' : '#f5f5f5',
-              border: '1px solid #3a3a3a',
+              background: mode === 'percent' ? 'var(--brand)' : 'var(--surface-2)',
+              color: mode === 'percent' ? 'var(--on-brand)' : 'var(--text)',
+              border: '1px solid var(--line)',
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -151,9 +151,9 @@ export default function DiscountOverrideModal({
             style={{
               flex: 1,
               padding: '8px',
-              background: mode === 'amount' ? '#c9a96e' : '#2e2e2e',
-              color: mode === 'amount' ? '#1a1a1a' : '#f5f5f5',
-              border: '1px solid #3a3a3a',
+              background: mode === 'amount' ? 'var(--brand)' : 'var(--surface-2)',
+              color: mode === 'amount' ? 'var(--on-brand)' : 'var(--text)',
+              border: '1px solid var(--line)',
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -172,24 +172,24 @@ export default function DiscountOverrideModal({
           autoFocus
           style={{
             padding: '10px',
-            background: '#1a1a1a',
-            border: '1px solid #3a3a3a',
+            background: 'var(--surface)',
+            border: '1px solid var(--line)',
             color: '#fff',
             fontSize: '1.25rem',
             textAlign: 'center',
           }}
         />
 
-        <div style={{ fontSize: '0.8rem', color: '#aaa', display: 'flex', justifyContent: 'space-between' }}>
+        <div style={{ fontSize: '0.8rem', color: 'var(--muted)', display: 'flex', justifyContent: 'space-between' }}>
           <span>قيمة الخصم:</span>
-          <strong style={{ color: '#facc15' }}>
+          <strong style={{ color: 'var(--warn)' }}>
             {computedDiscount.toFixed(2)} EGP ({discountPct.toFixed(1)}%)
           </strong>
         </div>
 
         {needsOverride && (
-          <div style={{ padding: '10px', background: '#2e2010', border: '1px solid #a16207' }}>
-            <div style={{ fontSize: '0.75rem', color: '#fde047', marginBottom: '6px' }}>
+          <div style={{ padding: '10px', background: 'var(--warn-bg)', border: '1px solid var(--warn-line)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--warn)', marginBottom: '6px' }}>
               ⚠ يتجاوز حد الكاشير ({CASHIER_MAX_DISCOUNT_PCT}%) — مطلوب PIN المدير:
             </div>
             <input
@@ -200,8 +200,8 @@ export default function DiscountOverrideModal({
               style={{
                 width: '100%',
                 padding: '8px',
-                background: '#1a1a1a',
-                border: '1px solid #a16207',
+                background: 'var(--surface)',
+                border: '1px solid var(--warn-line)',
                 color: '#fff',
                 textAlign: 'center',
                 boxSizing: 'border-box',
@@ -210,19 +210,19 @@ export default function DiscountOverrideModal({
           </div>
         )}
 
-        {error && <div style={{ color: '#f87171', fontSize: '0.75rem' }}>{error}</div>}
+        {error && <div style={{ color: 'var(--bad)', fontSize: '0.75rem' }}>{error}</div>}
 
         <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
           <button
             type="button"
             onClick={onClose}
-            style={{ flex: 1, padding: '10px', background: 'none', border: '1px solid #3a3a3a', color: '#aaa', cursor: 'pointer' }}
+            style={{ flex: 1, padding: '10px', background: 'none', border: '1px solid var(--line)', color: 'var(--muted)', cursor: 'pointer' }}
           >
             إلغاء
           </button>
           <button
             type="submit"
-            style={{ flex: 2, padding: '10px', background: '#c9a96e', border: 'none', color: '#1a1a1a', fontWeight: 700, cursor: 'pointer' }}
+            style={{ flex: 2, padding: '10px', background: 'var(--brand)', border: 'none', color: 'var(--on-brand)', fontWeight: 700, cursor: 'pointer' }}
           >
             ✓ تطبيق الخصم
           </button>

@@ -112,24 +112,24 @@ export default function ReturnExchangeModal({
     >
       <div
         style={{
-          background: '#242424',
-          border: '1px solid #3a3a3a',
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
           padding: '24px',
           width: '480px',
           maxHeight: '85vh',
           overflowY: 'auto',
-          borderRadius: '4px',
+          borderRadius: 'var(--radius)',
           direction: 'rtl',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <span style={{ color: '#c9a96e', fontSize: '1.1rem', fontWeight: 700 }}>
+          <span style={{ color: 'var(--brand-text)', fontSize: '1.1rem', fontWeight: 700 }}>
             ↺ مرتجع / استبدال فاتورة
           </span>
           <button
             type="button"
             onClick={onClose}
-            style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '1.2rem' }}
+            style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '1.2rem' }}
           >
             ✕
           </button>
@@ -151,11 +151,11 @@ export default function ReturnExchangeModal({
             style={{
               flex: 1,
               padding: '10px',
-              background: '#1a1a1a',
-              border: '1px solid #3a3a3a',
+              background: 'var(--surface)',
+              border: '1px solid var(--line)',
               color: '#fff',
               direction: 'ltr',
-              borderRadius: '2px',
+              borderRadius: 'var(--radius-sm)',
             }}
           />
           <button
@@ -163,12 +163,12 @@ export default function ReturnExchangeModal({
             onClick={() => selectSaleByReceipt(receiptQuery)}
             style={{
               padding: '10px 16px',
-              background: '#c9a96e',
-              color: '#1a1a1a',
+              background: 'var(--brand)',
+              color: 'var(--on-brand)',
               border: 'none',
               fontWeight: 700,
               cursor: 'pointer',
-              borderRadius: '2px',
+              borderRadius: 'var(--radius-sm)',
             }}
           >
             بحث
@@ -178,7 +178,7 @@ export default function ReturnExchangeModal({
         {/* Recent local sales quick-pick */}
         {!selectedSale && recentSales.length > 0 && (
           <div style={{ marginBottom: '12px' }}>
-            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '6px' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginBottom: '6px' }}>
               آخر الفواتير على هذا الجهاز:
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -192,12 +192,12 @@ export default function ReturnExchangeModal({
                   }}
                   style={{
                     padding: '6px 10px',
-                    background: '#2e2e2e',
-                    border: '1px solid #3a3a3a',
-                    color: '#f5f5f5',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--line)',
+                    color: 'var(--text)',
                     fontSize: '0.75rem',
                     cursor: 'pointer',
-                    borderRadius: '2px',
+                    borderRadius: 'var(--radius-sm)',
                   }}
                 >
                   {s.receipt_no} ({s.total.toFixed(0)} EGP)
@@ -208,21 +208,21 @@ export default function ReturnExchangeModal({
         )}
 
         {error && (
-          <div style={{ padding: '8px', background: '#2e1a1a', color: '#f87171', fontSize: '0.8rem', marginBottom: '12px' }}>
+          <div style={{ padding: '8px', background: 'var(--bad-bg)', color: 'var(--bad)', fontSize: '0.8rem', marginBottom: '12px' }}>
             {error}
           </div>
         )}
 
         {selectedSale && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ padding: '10px', background: '#1a1a1a', border: '1px solid #333', fontSize: '0.8rem' }}>
-              <div>فاتورة: <strong style={{ color: '#c9a96e' }}>{selectedSale.receipt_no}</strong></div>
-              <div style={{ color: '#888', fontSize: '0.72rem' }}>
+            <div style={{ padding: '10px', background: 'var(--surface)', border: '1px solid var(--line)', fontSize: '0.8rem' }}>
+              <div>فاتورة: <strong style={{ color: 'var(--brand-text)' }}>{selectedSale.receipt_no}</strong></div>
+              <div style={{ color: 'var(--muted)', fontSize: '0.72rem' }}>
                 التاريخ: {new Date(selectedSale.created_at_client).toLocaleString('ar-EG')} · الإجمالي: {selectedSale.total.toFixed(2)} EGP
               </div>
             </div>
 
-            <div style={{ fontSize: '0.8rem', color: '#aaa' }}>حدد الكمية المرتجعة من كل صنف:</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>حدد الكمية المرتجعة من كل صنف:</div>
             {saleItems.map((item) => {
               const qty = returnQtys[item.id] ?? 0;
               return (
@@ -233,13 +233,13 @@ export default function ReturnExchangeModal({
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     padding: '8px',
-                    background: '#1e1e1e',
-                    border: '1px solid #333',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--line)',
                   }}
                 >
                   <div>
                     <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{item.name_snapshot}</div>
-                    <div style={{ fontSize: '0.7rem', color: '#888' }}>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>
                       {item.sku} · المباع: {item.qty} × {item.unit_price.toFixed(0)} EGP
                     </div>
                   </div>
@@ -249,7 +249,7 @@ export default function ReturnExchangeModal({
                       onClick={() =>
                         setReturnQtys((q) => ({ ...q, [item.id]: Math.max(0, (q[item.id] ?? 0) - 1) }))
                       }
-                      style={{ width: '28px', height: '28px', background: '#3a3a3a', border: 'none', color: '#fff', cursor: 'pointer' }}
+                      style={{ width: '28px', height: '28px', background: 'var(--line)', border: 'none', color: '#fff', cursor: 'pointer' }}
                     >
                       −
                     </button>
@@ -262,7 +262,7 @@ export default function ReturnExchangeModal({
                           [item.id]: Math.min(item.qty, (q[item.id] ?? 0) + 1),
                         }))
                       }
-                      style={{ width: '28px', height: '28px', background: '#3a3a3a', border: 'none', color: '#fff', cursor: 'pointer' }}
+                      style={{ width: '28px', height: '28px', background: 'var(--line)', border: 'none', color: '#fff', cursor: 'pointer' }}
                     >
                       +
                     </button>
@@ -279,9 +279,9 @@ export default function ReturnExchangeModal({
                 style={{
                   flex: 1,
                   padding: '8px',
-                  background: refundMethod === 'cash' ? '#c9a96e' : '#2e2e2e',
-                  color: refundMethod === 'cash' ? '#1a1a1a' : '#f5f5f5',
-                  border: '1px solid #3a3a3a',
+                  background: refundMethod === 'cash' ? 'var(--brand)' : 'var(--surface-2)',
+                  color: refundMethod === 'cash' ? 'var(--on-brand)' : 'var(--text)',
+                  border: '1px solid var(--line)',
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -294,9 +294,9 @@ export default function ReturnExchangeModal({
                 style={{
                   flex: 1,
                   padding: '8px',
-                  background: refundMethod === 'store_credit' ? '#c9a96e' : '#2e2e2e',
-                  color: refundMethod === 'store_credit' ? '#1a1a1a' : '#f5f5f5',
-                  border: '1px solid #3a3a3a',
+                  background: refundMethod === 'store_credit' ? 'var(--brand)' : 'var(--surface-2)',
+                  color: refundMethod === 'store_credit' ? 'var(--on-brand)' : 'var(--text)',
+                  border: '1px solid var(--line)',
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -305,16 +305,16 @@ export default function ReturnExchangeModal({
               </button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1rem', paddingTop: '8px', borderTop: '1px solid #3a3a3a' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1rem', paddingTop: '8px', borderTop: '1px solid var(--line)' }}>
               <span>إجمالي المرتجع:</span>
-              <span style={{ color: '#4ade80' }}>{refundTotal.toFixed(2)} EGP</span>
+              <span style={{ color: 'var(--ok)' }}>{refundTotal.toFixed(2)} EGP</span>
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
                 onClick={onClose}
-                style={{ flex: 1, padding: '10px', background: 'none', border: '1px solid #3a3a3a', color: '#aaa', cursor: 'pointer' }}
+                style={{ flex: 1, padding: '10px', background: 'none', border: '1px solid var(--line)', color: 'var(--muted)', cursor: 'pointer' }}
               >
                 إلغاء
               </button>
@@ -325,8 +325,8 @@ export default function ReturnExchangeModal({
                 style={{
                   flex: 2,
                   padding: '10px',
-                  background: itemsToReturn.length > 0 ? '#c9a96e' : '#3a3a3a',
-                  color: itemsToReturn.length > 0 ? '#1a1a1a' : '#666',
+                  background: itemsToReturn.length > 0 ? 'var(--brand)' : 'var(--line)',
+                  color: itemsToReturn.length > 0 ? 'var(--on-brand)' : 'var(--faint)',
                   border: 'none',
                   fontWeight: 700,
                   cursor: itemsToReturn.length > 0 ? 'pointer' : 'not-allowed',

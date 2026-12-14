@@ -47,14 +47,14 @@ export function Button({
     opacity: disabled ? 0.5 : 1,
     width: fullWidth ? '100%' : undefined,
     fontWeight: variant === 'primary' ? 600 : 400,
-    border: variant === 'secondary' ? '1px solid #3a3a3a' : 'none',
+    border: variant === 'secondary' ? '1px solid var(--line)' : 'none',
     ...(size === 'sm' && { padding: '6px 12px', fontSize: '0.875rem' }),
     ...(size === 'md' && { padding: '8px 16px', fontSize: '1rem' }),
     ...(size === 'lg' && { padding: '12px 24px', fontSize: '1.125rem' }),
-    ...(variant === 'primary' && { background: '#c9a96e', color: '#1a1a1a' }),
-    ...(variant === 'secondary' && { background: '#2a2a2a', color: '#f5f5f5' }),
+    ...(variant === 'primary' && { background: 'var(--brand)', color: 'var(--on-brand)' }),
+    ...(variant === 'secondary' && { background: 'var(--surface-2)', color: 'var(--text)' }),
     ...(variant === 'danger' && { background: '#dc2626', color: '#ffffff' }),
-    ...(variant === 'ghost' && { background: 'transparent', color: '#f5f5f5' }),
+    ...(variant === 'ghost' && { background: 'transparent', color: 'var(--text)' }),
   };
 
   void base; void variantStyles; void sizeStyles; void widthClass; void disabledClass; void className;
