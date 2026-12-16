@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/staff";
 import { getLang } from "@/lib/lang";
-import DashboardCharts from "./DashboardCharts";
+import DashboardView from "./DashboardView";
+import { orderStatusLabel, percentChange } from "@/components/admin/ui";
 
 interface DashboardPageProps {
   searchParams: Promise<{
@@ -21,6 +21,8 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
 
   const now = new Date();
   let startDate = new Date();
+  // Exclusive upper bound. Only "last_month" and a custom "to" date end before now.
+  let endDate: Date = now;
 
   if (range === "today") {
     startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
@@ -30,12 +32,27 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
   } else if (range === "last_month") {
     startDate = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0);
+    endDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
   } else if (range === "custom" && params.from) {
     startDate = new Date(params.from);
+    if (params.to) {
+      const to = new Date(params.to);
+      if (!Number.isNaN(to.getTime())) endDate = new Date(to.getTime() + 24 * 60 * 60 * 1000);
+    }
   } else {
     // default 30d
     startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   }
+  if (Number.isNaN(startDate.getTime())) {
+    startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  }
+  // When the window ends "now" we do not add an upper bound: POS device clocks can run
+  // slightly ahead, and those sales must still count.
+  const isBounded = endDate.getTime() < now.getTime();
+  const endIso = isBounded ? endDate.toISOString() : "9999-12-31T00:00:00.000Z";
+  const lastDay = new Date(endDate.getTime() - 1).toISOString().slice(0, 10);
+  // Same-length window immediately before the selected one, for trend deltas.
+  const prevStart = new Date(startDate.getTime() - (endDate.getTime() - startDate.getTime()));
 
   const supabase = await createClient();
 
@@ -44,6 +61,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     .from("orders")
     .select("id, order_number, created_at, status, payment_status, payment_method, subtotal, discount, shipping_fee, total, customer_name")
     .gte("created_at", startDate.toISOString())
+    .lt("created_at", endIso)
     .order("created_at", { ascending: false });
 
   // 2. Fetch Order Items in period for products sold and COGS
@@ -61,7 +79,8 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
   const { data: expenses } = await supabase
     .from("expenses")
     .select("amount")
-    .gte("spent_on", startDate.toISOString().slice(0, 10));
+    .gte("spent_on", startDate.toISOString().slice(0, 10))
+    .lte("spent_on", isBounded ? lastDay : "9999-12-31");
 
   const totalExpenses = (expenses || []).reduce((acc, e) => acc + Number(e.amount || 0), 0);
 
@@ -89,6 +108,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
       .from("sales")
       .select("id, receipt_no, subtotal, discount_total, total, status, created_at_client")
       .gte("created_at_client", startDate.toISOString())
+      .lt("created_at_client", endIso)
       .neq("status", "voided");
     if (sData) {
       posSales = sData;
@@ -104,7 +124,8 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     const { data: retData } = await supabase
       .from("sales_returns")
       .select("refund_total")
-      .gte("created_at_client", startDate.toISOString());
+      .gte("created_at_client", startDate.toISOString())
+      .lt("created_at_client", endIso);
     if (retData) {
       posReturnsTotal = retData.reduce((acc, r) => acc + Number(r.refund_total || 0), 0);
     }
@@ -199,7 +220,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     statusCounts.set(o.status, (statusCounts.get(o.status) || 0) + 1);
   });
   const statusData = Array.from(statusCounts.entries()).map(([st, count]) => ({
-    status: st.replace("_", " "),
+    status: orderStatusLabel(st, isAr),
     count,
   }));
 
@@ -224,229 +245,80 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     .sort((a, b) => b.units - a.units)
     .slice(0, 5);
 
-  const rangeButtons = [
-    { key: "today", label: isAr ? "اليوم" : "Today" },
-    { key: "7d", label: isAr ? "آخر 7 أيام" : "Last 7 Days" },
-    { key: "30d", label: isAr ? "آخر 30 يوم" : "Last 30 Days" },
-    { key: "this_month", label: isAr ? "هذا الشهر" : "This Month" },
-    { key: "last_month", label: isAr ? "الشهر الماضي" : "Last Month" },
-  ];
-
+  // 8. Previous period (same length) for trend deltas — revenue and order count only.
+  let prevRevenue = 0;
+  let prevOrdersCount = 0;
+  try {
+    const [prevOrdersRes, prevSalesRes, prevReturnsRes] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("status, payment_status, total")
+        .gte("created_at", prevStart.toISOString())
+        .lt("created_at", startDate.toISOString()),
+      supabase
+        .from("sales")
+        .select("status, total")
+        .gte("created_at_client", prevStart.toISOString())
+        .lt("created_at_client", startDate.toISOString())
+        .neq("status", "voided"),
+      supabase
+        .from("sales_returns")
+        .select("refund_total")
+        .gte("created_at_client", prevStart.toISOString())
+        .lt("created_at_client", startDate.toISOString()),
+    ]);
+    const pOrders = prevOrdersRes.data || [];
+    const pSales = prevSalesRes.data || [];
+    const pReturns = (prevReturnsRes.data || []).reduce((acc, r) => acc + Number(r.refund_total || 0), 0);
+    const pOnline = pOrders
+      .filter((o) => o.status !== "cancelled" && (o.payment_status === "paid" || o.status === "delivered"))
+      .reduce((acc, o) => acc + Number(o.total || 0), 0);
+    const pPos = Math.max(
+      0,
+      pSales.filter((x) => x.status === "completed").reduce((acc, x) => acc + Number(x.total || 0), 0) - pReturns
+    );
+    prevRevenue = pOnline + pPos;
+    prevOrdersCount = pOrders.length + pSales.length;
+  } catch {
+    // trend deltas are optional
+  }
+  const revenueDelta = percentChange(totalRevenue, prevRevenue);
+  const ordersDelta = percentChange(totalOrdersCount, prevOrdersCount);
   return (
-    <div className="space-y-8">
-      {/* Top Header & Range Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
-        <div>
-          <h1 className="text-2xl font-display tracking-wider">
-            {isAr ? "لوحة التحكم التنفيذية" : "Executive Dashboard"}
-          </h1>
-          <p className="text-xs text-muted mt-1">
-            {isAr
-              ? "إيرادات فعلية موثقة، حجم المبيعات (أونلاين + POS)، وصافي الأرباح"
-              : "Real-time verified revenue, pipeline volume, unit economics, and profit analysis"}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 bg-white border border-line p-1">
-          {rangeButtons.map((rb) => {
-            const isActive = range === rb.key;
-            return (
-              <Link
-                key={rb.key}
-                href={`/admin?range=${rb.key}`}
-                className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                  isActive
-                    ? "bg-black text-white shadow-sm"
-                    : "text-stone-600 hover:text-black hover:bg-sand/30"
-                }`}
-              >
-                {rb.label}
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Operational Alert Center */}
-      {lowStockCount > 0 && (
-        <div className="bg-amber-50 border border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-amber-900">
-            <span className="font-bold">⚠️ {isAr ? "تنبيهات التشغيل:" : "Operational Alerts:"}</span>
-            <span>
-              {isAr
-                ? `يوجد ${lowStockCount} صنف بمخزون منخفض (≤ 5 قطع) · أجهزة POS المسجلة: ${activeDevicesCount}`
-                : `${lowStockCount} low-stock variants (≤ 5 units) · Registered POS devices: ${activeDevicesCount}`}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link href="/admin/inventory" className="font-semibold text-amber-900 underline">
-              {isAr ? "مراجعة المخزون" : "Review Stock"}
-            </Link>
-            <Link href="/admin/inventory/stocktake" className="font-semibold text-black underline">
-              {isAr ? "بدء جرد" : "Stocktake"}
-            </Link>
-          </div>
-        </div>
-      )}
-
-      {/* KPI Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Revenue */}
-        <div className="bg-white border border-line p-5">
-          <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            {isAr ? "إجمالي الإيرادات المحصّلة" : "Collected Revenue"}
-          </span>
-          <div className="text-2xl font-semibold font-mono text-black">
-            {totalRevenue.toLocaleString()} <span className="text-xs font-normal">EGP</span>
-          </div>
-          <span className="text-[11px] text-stone-500 mt-1 block">
-            {isAr ? "المبيعات المدفوعة والمكتملة (بعد خصم المرتجعات)" : "Paid & delivered orders (refunds subtracted)"}
-          </span>
-        </div>
-
-        {/* Estimated Net Profit */}
-        <div className="bg-white border border-line p-5">
-          <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            {isAr ? "صافي الربح التقديري" : "Net Profit (Est.)"}
-          </span>
-          <div
-            className={`text-2xl font-semibold font-mono ${
-              netProfit >= 0 ? "text-emerald-700" : "text-rose-700"
-            }`}
-          >
-            {netProfit.toLocaleString()} <span className="text-xs font-normal">EGP</span>
-          </div>
-          <span className="text-[11px] text-stone-500 mt-1 block">
-            {isAr
-              ? `صافي المبيعات − التكلفة (${totalCOGS.toLocaleString()}) − المصروفات (${totalExpenses.toLocaleString()})`
-              : `Net sales − COGS (${totalCOGS.toLocaleString()}) − Expenses (${totalExpenses.toLocaleString()})`}
-          </span>
-        </div>
-
-        {/* Orders Pipeline */}
-        <div className="bg-white border border-line p-5">
-          <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            {isAr ? "إجمالي الطلبات والفواتير" : "Total Orders"}
-          </span>
-          <div className="text-2xl font-semibold font-mono text-black">{totalOrdersCount}</div>
-          <div className="text-[11px] text-stone-500 mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-amber-700 font-medium">{pendingOrdersCount} {isAr ? "معلق" : "pending"}</span>
-            <span>•</span>
-            <span className="text-emerald-700 font-medium">{completedOrdersCount} {isAr ? "مكتمل" : "done"}</span>
-            <span>•</span>
-            <span className="text-rose-700 font-medium">{cancelledOrdersCount} {isAr ? "ملغي" : "cancelled"}</span>
-          </div>
-        </div>
-
-        {/* AOV & Products Sold */}
-        <div className="bg-white border border-line p-5">
-          <span className="text-[10px] uppercase tracking-wider text-muted font-bold block mb-1">
-            {isAr ? "متوسط الفاتورة / القطع المباعة" : "AOV / Units Sold"}
-          </span>
-          <div className="text-2xl font-semibold font-mono text-black">
-            {aov.toLocaleString()} <span className="text-xs font-normal">EGP</span>
-          </div>
-          <span className="text-[11px] text-stone-500 mt-1 block">
-            {isAr ? `${totalProductsSold} قطعة مباعة في الفترة` : `${totalProductsSold} garments sold in period`}
-          </span>
-        </div>
-      </div>
-
-      {/* Visual Analytics Charts */}
-      <DashboardCharts dailyData={dailyData} statusData={statusData} lang={lang} />
-
-      {/* Bottom Grid: Best Sellers & Recent Orders */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Best Sellers */}
-        <div className="bg-white border border-line p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-line mb-3">
-            <h3 className="text-xs uppercase tracking-wider font-semibold text-muted">
-              {isAr ? "الأكثر مبيعاً" : "Top Selling Garments"}
-            </h3>
-            <Link href="/admin/products" className="text-xs text-muted hover:text-black">
-              {isAr ? "عرض الكل ↗" : "View All ↗"}
-            </Link>
-          </div>
-
-          {bestSellers.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted">
-              {isAr ? "لا توجد مبيعات منتجات مسجلة في هذه الفترة." : "No product sales recorded in this timeframe."}
-            </div>
-          ) : (
-            <div className="divide-y divide-line text-xs">
-              {bestSellers.map((item, idx) => (
-                <div key={idx} className="py-3 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="w-5 h-5 bg-sand/30 font-mono text-xs flex items-center justify-center font-bold text-stone-600">
-                      {idx + 1}
-                    </span>
-                    <span className="font-medium text-black">{item.name}</span>
-                  </div>
-                  <div className="text-end font-mono">
-                    <span className="font-bold text-black">{item.units} {isAr ? "قطعة" : "pcs"}</span>
-                    <span className="text-[11px] text-muted block">
-                      {item.revenue.toLocaleString()} EGP
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Recent Orders Feed */}
-        <div className="bg-white border border-line p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-line mb-3">
-            <h3 className="text-xs uppercase tracking-wider font-semibold text-muted">
-              {isAr ? "أحدث الطلبات" : "Recent Order Feed"}
-            </h3>
-            <Link href="/admin/orders" className="text-xs text-muted hover:text-black">
-              {isAr ? "القائمة الكاملة ↗" : "Full List ↗"}
-            </Link>
-          </div>
-
-          {!orders || orders.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted">
-              {isAr ? "لا توجد طلبات أونلاين في هذه الفترة." : "No orders in this period."}
-            </div>
-          ) : (
-            <div className="divide-y divide-line text-xs">
-              {orders.slice(0, 5).map((ord) => (
-                <div key={ord.id} className="py-3 flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href={`/admin/orders/${ord.id}`}
-                        className="font-mono font-bold text-black hover:text-gold"
-                      >
-                        #{ord.order_number}
-                      </Link>
-                      <span className="text-stone-700">{ord.customer_name}</span>
-                    </div>
-                    <div className="text-[11px] text-muted">
-                      {new Date(ord.created_at).toLocaleTimeString("en-EG", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                      {" • "}
-                      <span className="uppercase">{ord.payment_method}</span>
-                    </div>
-                  </div>
-                  <div className="text-end">
-                    <span className="font-mono font-semibold text-black">
-                      {Number(ord.total).toLocaleString()} EGP
-                    </span>
-                    <span className="block text-[10px] uppercase font-bold text-stone-500">
-                      {ord.status.replace("_", " ")}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    <DashboardView
+      data={{
+        lang,
+        range,
+        nowIso: now.toISOString(),
+        fullName: session.profile.full_name,
+        isPrivileged: session.profile.role === "owner" || session.profile.role === "admin",
+        lowStockCount,
+        activeDevicesCount,
+        totalRevenue,
+        revenueDelta,
+        netProfit,
+        totalCOGS,
+        totalExpenses,
+        totalOrdersCount,
+        ordersDelta,
+        pendingOrdersCount,
+        cancelledOrdersCount,
+        completedOrdersCount,
+        aov,
+        totalProductsSold,
+        dailyData,
+        statusData,
+        bestSellers,
+        recentOrders: (orders || []).slice(0, 6).map((o) => ({
+          id: o.id,
+          order_number: String(o.order_number),
+          created_at: o.created_at,
+          status: o.status,
+          payment_method: o.payment_method,
+          total: Number(o.total),
+          customer_name: o.customer_name,
+        })),
+      }}
+    />
   );
 }
-

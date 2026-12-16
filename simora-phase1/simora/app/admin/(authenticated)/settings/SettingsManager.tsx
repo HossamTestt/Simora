@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { updateStoreSettingsAction } from "./actions";
 import type { EnabledModules } from "@/lib/settings";
+import type { BrandTheme } from "@/lib/brand-theme";
+import BrandThemeFields from "./BrandThemeFields";
 
 interface SettingsProps {
   brand: string;
@@ -36,6 +38,7 @@ interface SettingsProps {
     instructions_en?: string;
   };
   modules?: EnabledModules;
+  brandTheme: BrandTheme;
 }
 
 export default function SettingsManager({
@@ -52,6 +55,7 @@ export default function SettingsManager({
   instapay,
   vodafone,
   modules = { storefront: true, pos: true, shipping: true, promotions: true, reviews: true },
+  brandTheme,
 }: SettingsProps) {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -88,6 +92,8 @@ export default function SettingsManager({
           {msg.text}
         </div>
       )}
+
+      <BrandThemeFields initial={brandTheme} />
 
       {/* Enabled Modules & White-Label Configuration */}
       <div className="bg-white border border-line p-6 space-y-4">
