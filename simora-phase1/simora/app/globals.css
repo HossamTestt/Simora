@@ -1,12 +1,15 @@
 @import "tailwindcss";
 
-@theme inline {
+/* Non-inline @theme: utilities reference var(--color-*), so the admin shell
+   below can re-skin every dashboard page without touching the storefront. */
+@theme {
   --color-ivory: #faf8f4;
   --color-ink: #111111;
   --color-sand: #e9e1d3;
   --color-stone: #8a8478;
   --color-gold: #b8975a;
   --color-line: #e5dfd3;
+  --color-muted: #8a8478;
   --font-display: "Cormorant Garamond", "Cairo", Georgia, serif;
   --font-sans: "Inter", "Cairo", system-ui, sans-serif;
 }
@@ -103,5 +106,256 @@ html[lang="en"] .tracked {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* ============================================================
+   911 Systems admin shell (Dashboard + Platform)
+   Scoped to .admin-shell so the customer storefront keeps its own palette.
+   Brand colours (--brand, --accent …) are set per tenant on the shell root
+   from the `brand_theme` setting (lib/brand-theme.ts).
+   ============================================================ */
+.admin-shell {
+  --brand: #d4af37;
+  --brand-light: #f2d675;
+  --brand-ink: #0a0a0a;
+  --brand-text: #8a6d14;
+  --accent: #1677ff;
+  --accent-ink: #ffffff;
+  --accent-text: #0f62d6;
+
+  --color-ivory: #f6f7f9;
+  --color-sand: #eceef2;
+  --color-line: #e4e7ec;
+  --color-stone: #667085;
+  --color-muted: #667085;
+  --color-ink: #0a0a0a;
+  --color-gold: var(--brand-text);
+
+  --shell-radius: 16px;
+  --shell-radius-sm: 10px;
+  --shell-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+
+  color: var(--color-ink);
+  font-family: "Inter", "Cairo", system-ui, sans-serif;
+  /* Soft ambient gradient backdrop (V22-style), tinted by the tenant brand colours. */
+  background-color: #f4f6f8;
+  background-image:
+    radial-gradient(900px 520px at 85% -10%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%),
+    radial-gradient(760px 520px at 0% 30%, rgba(94, 234, 212, 0.12), transparent 70%),
+    radial-gradient(700px 520px at 60% 110%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+  background-attachment: fixed;
+}
+html[lang="ar"] .admin-shell {
+  font-family: "Cairo", "Inter", system-ui, sans-serif;
+}
+/* Display serif reads as "storefront"; the admin uses a clean sans heading. */
+.admin-shell .font-display {
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.admin-shell .tracking-wider.font-display,
+.admin-shell .font-display.tracking-wider {
+  letter-spacing: -0.01em;
+}
+
+@media screen {
+  @layer components {
+    /* Cards: every `bg-white border` surface in admin pages becomes a soft rounded card. */
+    .admin-shell main .bg-white.border,
+    .admin-shell main .bg-white.border-line {
+      border-radius: var(--shell-radius);
+      box-shadow: var(--shell-shadow);
+    }
+    .admin-shell main .bg-white.border > :first-child {
+      border-start-start-radius: inherit;
+      border-start-end-radius: inherit;
+    }
+    .admin-shell main .bg-white.border:has(> table),
+    .admin-shell main .bg-white.border:has(> .overflow-x-auto),
+    .admin-shell main .bg-white.border:has(> div > table) {
+      overflow: hidden;
+    }
+
+    /* Tables */
+    .admin-shell main table thead {
+      background: #f9fafb;
+    }
+    .admin-shell main table thead th {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-muted);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .admin-shell main table tbody tr {
+      transition: background-color 120ms ease;
+    }
+    .admin-shell main table tbody tr:hover {
+      background: #f9fafb;
+    }
+
+    /* Form controls */
+    .admin-shell main input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+    .admin-shell main select,
+    .admin-shell main textarea {
+      border-radius: var(--shell-radius-sm);
+      background-color: #fff;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .admin-shell main input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+    .admin-shell main select:focus-visible,
+    .admin-shell main textarea:focus-visible {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+    .admin-shell main input[type="checkbox"],
+    .admin-shell main input[type="radio"] {
+      accent-color: var(--accent);
+    }
+
+    /* Buttons & links styled as buttons */
+    .admin-shell main button,
+    .admin-shell main a.bg-black,
+    .admin-shell main a.border {
+      border-radius: var(--shell-radius-sm);
+    }
+    .admin-shell :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Status chips / alert boxes (bg-*-50 with a border) */
+    .admin-shell main [class*="bg-emerald-50"],
+    .admin-shell main [class*="bg-amber-50"],
+    .admin-shell main [class*="bg-rose-50"],
+    .admin-shell main [class*="bg-red-50"],
+    .admin-shell main [class*="bg-blue-50"],
+    .admin-shell main [class*="bg-stone-100"] {
+      border-radius: var(--shell-radius-sm);
+    }
+    .admin-shell main span[class*="bg-emerald-50"],
+    .admin-shell main span[class*="bg-amber-50"],
+    .admin-shell main span[class*="bg-rose-50"],
+    .admin-shell main span[class*="bg-red-50"],
+    .admin-shell main span[class*="bg-blue-50"],
+    .admin-shell main span[class*="bg-amber-100"],
+    .admin-shell main span[class*="bg-blue-100"],
+    .admin-shell main span[class*="bg-stone-100"] {
+      border-radius: 999px;
+    }
+  }
+}
+
+@layer components {
+/* Shared admin primitives (components/admin/ui.tsx) */
+.adm-card {
+  background: rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  outline: 1px solid rgba(16, 24, 40, 0.05);
+  outline-offset: -1px;
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px -12px rgba(16, 24, 40, 0.12);
+}
+.adm-lift {
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease;
+}
+@media (hover: hover) {
+  .adm-lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 2px 4px rgba(16, 24, 40, 0.04), 0 18px 36px -14px rgba(16, 24, 40, 0.22);
+  }
+}
+/* Pastel tints for KPI cards */
+.adm-tint-gold {
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--brand) 13%, white) 0%, rgba(255, 255, 255, 0.85) 55%);
+}
+.adm-tint-mint {
+  background-image: linear-gradient(160deg, #e3f7f0 0%, rgba(255, 255, 255, 0.85) 55%);
+}
+.adm-tint-blue {
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--accent) 9%, white) 0%, rgba(255, 255, 255, 0.85) 55%);
+}
+.adm-tint-peach {
+  background-image: linear-gradient(160deg, #fdece3 0%, rgba(255, 255, 255, 0.85) 55%);
+}
+.adm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding-inline: 1rem;
+  border-radius: var(--shell-radius-sm);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  cursor: pointer;
+}
+.adm-btn-primary {
+  background: var(--color-ink);
+  color: var(--brand-light);
+}
+.adm-btn-primary:hover {
+  background: #1f1f1f;
+}
+.adm-btn-ghost {
+  background: #fff;
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+}
+.adm-btn-ghost:hover {
+  background: #f9fafb;
+}
+.adm-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.adm-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+}
+
+/* Blur-in, staggered entrance for dashboard sections (V16-style). */
+@keyframes admEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.adm-stagger > * {
+  animation: admEnter 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.adm-stagger > *:nth-child(2) { animation-delay: 45ms; }
+.adm-stagger > *:nth-child(3) { animation-delay: 90ms; }
+.adm-stagger > *:nth-child(4) { animation-delay: 135ms; }
+.adm-stagger > *:nth-child(5) { animation-delay: 180ms; }
+.adm-stagger > *:nth-child(6) { animation-delay: 225ms; }
+.adm-stagger > *:nth-child(n + 7) { animation-delay: 270ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell * {
+    transition: none !important;
+    animation: none !important;
   }
 }

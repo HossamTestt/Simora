@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/staff";
 import { revalidatePath } from "next/cache";
+import { DEFAULT_BRAND_THEME, isHexColor, toStoredBrandTheme } from "@/lib/brand-theme";
 
 export async function updateStoreSettingsAction(formData: FormData) {
   const session = await requireAdmin();
@@ -56,6 +57,21 @@ export async function updateStoreSettingsAction(formData: FormData) {
     reviews: formData.get("module_reviews") === "true",
   };
 
+  // White-label colours: reject anything that is not #RRGGBB (these values end up in CSS).
+  const themeInput = {
+    primary: formData.get("brand_theme_primary")?.toString().trim() || DEFAULT_BRAND_THEME.primary,
+    primaryLight: formData.get("brand_theme_primary_light")?.toString().trim() || DEFAULT_BRAND_THEME.primaryLight,
+    accent: formData.get("brand_theme_accent")?.toString().trim() || DEFAULT_BRAND_THEME.accent,
+  };
+  if (!isHexColor(themeInput.primary) || !isHexColor(themeInput.primaryLight) || !isHexColor(themeInput.accent)) {
+    return { error: "Brand colours must use the format #RRGGBB." };
+  }
+  const brandTheme = toStoredBrandTheme({
+    primary: themeInput.primary.toUpperCase(),
+    primaryLight: themeInput.primaryLight.toUpperCase(),
+    accent: themeInput.accent.toUpperCase(),
+  });
+
   const updates = [
     { key: "brand_name", value: JSON.stringify(brandName) },
     { key: "receipt_header", value: JSON.stringify(receiptHeader) },
@@ -70,6 +86,7 @@ export async function updateStoreSettingsAction(formData: FormData) {
     { key: "instapay_details", value: instapayDetails },
     { key: "vodafone_cash_details", value: vodafoneDetails },
     { key: "enabled_modules", value: enabledModules },
+    { key: "brand_theme", value: brandTheme },
   ];
 
   for (const item of updates) {
@@ -85,7 +102,7 @@ export async function updateStoreSettingsAction(formData: FormData) {
   }
 
   revalidatePath("/admin/settings");
-  revalidatePath("/admin");
+  revalidatePath("/admin", "layout");
   revalidatePath("/");
   return { success: true };
 }

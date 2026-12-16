@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/staff";
 import SettingsManager from "./SettingsManager";
+import { resolveBrandTheme } from "@/lib/brand-theme";
 
 export default async function AdminSettingsPage() {
   const session = await requireAdmin();
@@ -46,6 +47,7 @@ export default async function AdminSettingsPage() {
         payments={map.get("payment_methods_enabled") || { cod: true, instapay: true, vodafone_cash: true }}
         instapay={map.get("instapay_details") || {}}
         vodafone={map.get("vodafone_cash_details") || {}}
+        brandTheme={resolveBrandTheme(map.get("brand_theme"))}
         modules={map.get("enabled_modules") || { storefront: true, pos: true, shipping: true, promotions: true, reviews: true }}
       />
     </div>
